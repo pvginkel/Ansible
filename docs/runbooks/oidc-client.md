@@ -155,7 +155,13 @@ held there:
 - `jenkins`' in Jenkins' own settings, `youtrack`'s in YouTrack Hub and `kubecoder-mcp`'s in
   claude.ai's connector;
 - `iotsupport-pipeline`'s in OpenBao, `jenkins/iotsupport-pipeline-oidc`, for Jenkins, where its
-  `keycloak-client` seed entry stays.
+  `keycloak-client` seed entry stays;
+- `iotsupport-agent`'s, a new client of IotDeploy's, in KubeCoder's secret catalog,
+  `eso/prd/kubecoder/prd/catalog`, keys `iotsupport-agent-client-id` and
+  `iotsupport-agent-client-secret`, for agents in KubeCoder sessions; no environment takes them by
+  default. After its first sync the secret was held by Keycloak alone, since the hook's state is
+  encrypted. So on 2026-11-28 it was read from Keycloak's admin API inside IoT Support's pod, with
+  the admin client the pod holds, and piped on stdin into `bao kv patch`. No seed entry rotates it.
 
 A public client (`guacamole`, `mydownloads`) has no secret, and its call sets neither. A keeper
 wired later plans nothing while it is never set.
