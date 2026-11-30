@@ -42,7 +42,13 @@ it, so a commit that touches an app's clients goes to a topic branch first. It r
 after a plan Job has read it at its SHA, for each stage it touches
 ([`argocd.md`](argocd.md#planning-a-stages-terraform-as-its-hook-applies-it)). Fixes land the same
 way. In an app's own deploy repo the app's directory is the whole repo, so every commit there, a
-README's included, lands this way, its plan Job with `APP_PATH` empty. A stage that follows a
+README's included, lands this way, its plan Job with `APP_PATH` empty. CI's image-pin commits
+alone skip the plan Job, in an app's own deploy repo and in a monorepo's app directory alike: a
+`ci: image pins from <job> #<n>` commit, which JenkinsPipelineUtils' `cicd.writeVersionPins`
+writes, and a plain `git revert` of one reach `main` with none, a failed roll's revert at once,
+because they change only image tags in `[<path>/]config/<stage>/values.yaml` and the hook's
+Terraform reads only `[<path>/]terraform/` and `[<path>/]config/<stage>/*.tfvars`; a pin written by
+hand, and every other commit, is planned. A stage that follows a
 `prd` branch applies a commit only at the promotion that carries it, and is planned at the
 commit's SHA before `main` takes it, beside the stage that tracks `main`
 ([§ A stage that follows `prd`](#a-stage-that-follows-prd)). Starting the plan Job is a
