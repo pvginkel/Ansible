@@ -214,10 +214,16 @@ Keycloak's own app, HomelabAppsDeploy `keycloak/`, declares no Keycloak resource
    another client names that client by its internal id: another call's `id` output for a client of
    the same root, as `iotsupport-pipeline`'s `pipeline` on `iotsupport`, and the literal id from a
    read of the realm for a built-in no call declares, as `iotsupport-admin`'s `realm-management`
-   `manage-clients`. A stage test that asserts on such a role gives the other call's client an id
-   known at plan, an `override_resource` with `override_during = plan` and
-   `values = { id = "<any>" }`, as PilotDeploy's stage tests do for the sign-in client whose
-   `editor` its service client holds.
+   `manage-clients`. Where the same apply creates the role, the dependent call takes
+   `depends_on = [module.<other>]`, as IntercomDeploy's `module "keycloak_client_pipeline"` does
+   for `intercom-server`'s `pipeline`. The `id` output waits for the other call's client, not for
+   its role, so without it the assignment can run first: the provider, v5.11.0, looks the role up
+   by name, and Keycloak answers 404 "Role not found". The `depends_on` defers the module's
+   `keycloak_user` reads for the call's grants to apply whenever the other call has changes, so its
+   plans churn; a per-role output on the module, passed as the role, is the lasting fix. A stage
+   test that asserts on such a role gives the other call's client an id known at plan, an
+   `override_resource` with `override_during = plan` and `values = { id = "<any>" }`, as
+   PilotDeploy's stage tests do for the sign-in client whose `editor` its service client holds.
 3. The chart reads the Secret by name: pgAdmin's through `secretKeyRef` `name: keycloak-client`,
    Grafana's upstream chart through `envFromSecret: keycloak-client` in its stage values, which
    takes every key. The hook writes it before the sync phase starts the pods.
