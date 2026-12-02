@@ -1,13 +1,13 @@
-// Validates every push to main on pvginkel/Ansible: the lint and validate gates, then a Terraform
-// plan of prd and the protected-VM destroy check. Its one change outside the build: when the push
-// touched docs/runbooks/, it starts the Publish workflow of pvginkel/SOPs, whose site mirrors the
-// runbooks, with the GitHub token kv/jenkins/sops-publish.
+// Validates every push to main on pvginkel/Ansible: the root component's unit tests, the lint and
+// validate gates, then a Terraform plan of prd and the protected-VM destroy check. Its one change
+// outside the build: when the push touched docs/runbooks/, it starts the Publish workflow of
+// pvginkel/SOPs, whose site mirrors the runbooks, with the GitHub token kv/jenkins/sops-publish.
 //
 // Convergence is Jenkinsfile.iac-apply, started by hand, so that pushing a commit is not the same
 // act as applying it to production: an unattended agent pushing a branch must not be able to roll
-// the prd fleet. A red build means the commit on main fails a lint or validate gate, would not
-// apply cleanly, or would destroy something protected. Nothing has happened to the estate either
-// way.
+// the prd fleet. A red build means the commit on main fails a unit test or a lint or validate
+// gate, would not apply cleanly, or would destroy something protected. Nothing has happened to the
+// estate either way.
 //
 // Controller config:
 //   - Job: IaC/Build-Main
@@ -40,9 +40,29 @@ pipeline {
         }
 
         // The gates run cheapest first; a red gate stops the build before the plan. The commands
-        // are the dev loop's gate (.kubecoder/project.yaml, projects `ansible` and `terraform`) and
-        // must stay identical to it. ansible-lint takes strict mode and the mandatory-var
-        // placeholders from .ansible-lint, and its unskippable syntax-check rule runs
+        // are the dev loop's gate (.kubecoder/project.yaml) and must stay identical to it.
+        //
+        // The root component's unit tests: its `test` list's unittest lines, which take seconds.
+        // Its shellcheck line is lint and stays out; the iac image does not carry shellcheck.
+        // The image carries tmux for test_secret_rotator_ui.py.
+        stage('Unit tests') {
+            steps {
+                sh '''
+                    iac -c '
+                        set -euo pipefail
+                        cd /work/Ansible
+                        python3 -m unittest discover -s ansible/roles/dhcp_probe/tests
+                        python3 -m unittest discover -s scripts/rotation
+                        python3 -m unittest discover -s scripts
+                        python3 -m unittest discover -s support/iac-agent/tests
+                        python3 -m unittest discover -s .vscode
+                    '
+                '''
+            }
+        }
+
+        // The projects `ansible` and `terraform`. ansible-lint takes strict mode and the
+        // mandatory-var placeholders from .ansible-lint, and its unskippable syntax-check rule runs
         // `ansible-playbook --syntax-check` on every playbook.
         stage('Lint') {
             steps {

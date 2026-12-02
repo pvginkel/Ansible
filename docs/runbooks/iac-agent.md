@@ -19,15 +19,16 @@ See [`/work/AnsibleSpecs/phases/completed/iac-agent.md`](../../../AnsibleSpecs/p
 ### Routine: push to `main`, then apply
 
 **Pushing and applying are two acts.** A merge to `main` on `pvginkel/Ansible` triggers
-`IaC/Build-Main`, which is read-only. It first runs the gates `kc project lint` runs —
+`IaC/Build-Main`, which is read-only. It first runs the root component's unit tests, the
+`python3 -m unittest` lines of `kc project test root`. Then it runs the gates `kc project lint` runs —
 `terraform fmt -check`, yamllint, and ansible-lint in strict mode, whose syntax-check covers every
 playbook — and `terraform validate` on `terraform/prd` and `terraform/scratch`. Then it plan-checks
 `terraform/prd` and fails fast if the plan deletes or replaces any prd VM. Terraform refuses such
 a plan itself (`prevent_destroy` in the `managed-vm` module); `check-protected-vms.sh` fails it
 for a config without that line. Last, when the push touched `docs/runbooks/`, it starts the
 `Publish` workflow of pvginkel/SOPs, whose site mirrors the runbooks, with the GitHub token in
-`kv/jenkins/sops-publish`. Nothing converges. A red build means the commit fails a lint or
-validate gate, would not apply cleanly, or could not start that workflow; the estate is untouched
+`kv/jenkins/sops-publish`. Nothing converges. A red build means the commit fails a unit test
+or a lint or validate gate, would not apply cleanly, or could not start that workflow; the estate is untouched
 either way.
 
 Convergence is `IaC/Apply`, started by hand once the validation is green. The job, inside one

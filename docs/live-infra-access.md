@@ -66,7 +66,8 @@ A retired stage's Terraform is destroyed by an `IaC/Destroy Stage` build, which 
 destroy's plan before it asks ([argocd.md](runbooks/argocd.md#destroying-a-retired-stage)).
 
 **Lint before you commit.** There is no pre-commit hook — it was removed because it was breaking
-commits. Run `kc project lint` before proposing a commit. `IaC/Build-Main` runs the same ansible and
+commits. Run `kc project lint` before proposing a commit. `IaC/Build-Main` runs the root
+component's unit tests (`kc project test root` less its shellcheck), the same ansible and
 `terraform fmt` gates, plus `terraform validate`, on every push to `main`, and a finding turns it
 red. For a single path, reach past it: `cexec iac poetry run ansible-lint <path>`.
 

@@ -38,7 +38,7 @@ After a power cut, or when DNS, DHCP or Keycloak are down, start at [`docs/runbo
 ```
 
 There is no pre-commit hook: run `kc project lint` before committing. The push job, `IaC/Build-Main`,
-runs the same gates and goes red on a finding.
+runs the same gates and the root component's unit tests, and goes red on a finding.
 
 ## Prerequisites
 

@@ -83,8 +83,8 @@ See [live-infra-access.md](live-infra-access.md) for the mechanics.
 Push what the slice committed — the driver checks for it and bails otherwise. What the push does
 depends on the repo.
 
-**A push to this repo's `main` converges nothing.** It triggers `IaC/Build-Main`, which runs the lint
-gates and `terraform validate`, then `terraform plan` and the protected-VM destroy check, and
+**A push to this repo's `main` converges nothing.** It triggers `IaC/Build-Main`, which runs the root
+component's unit tests, the lint gates and `terraform validate`, then `terraform plan` and the protected-VM destroy check, and
 stops. That build going green is a real signal and worth recording: it means the commit passes
 the gates, would apply cleanly and destroys nothing protected. Wait for it and read it.
 

@@ -49,7 +49,7 @@ The operator works in this same pod and sees the same `/work/<repo>` paths, so t
 A slice may deviate from this where the operator rules so in its plan, and only as far as that
 ruling reaches.
 
-A push to `main` is safe — `IaC/Build-Main` only lints, validates, plans and runs the destroy check,
+A push to `main` is safe — `IaC/Build-Main` only runs the root unit tests, lints, validates, plans and runs the destroy check,
 and starts the SOPs site's `Publish` workflow when the push touched `docs/runbooks/`. Convergence is the separate manual `IaC/Apply` job; never start it.
 
 Mechanics — the toolchain, the canonical command shape, the cluster credentials (`config-prd-write`
