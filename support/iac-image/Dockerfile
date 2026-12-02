@@ -34,6 +34,8 @@ ENV PATH="/home/ubuntu/.npm-global/bin:/home/ubuntu/.local/bin:/app/.venv/bin:${
     TERRAFORM_VERSION=1.16.3 \
     TF_CLI_CONFIG_FILE=/etc/terraform.rc
 
+# tmux is not for a run: IaC/Build-Main runs the root component's unit tests in this image, and
+# support/iac-agent/tests/test_secret_rotator_ui.py drives a real tmux.
 RUN apt-get update -yqq && \
     apt-get install -y --no-install-recommends \
         age \
@@ -50,6 +52,7 @@ RUN apt-get update -yqq && \
         python3-venv \
         rsync \
         tini \
+        tmux \
         tzdata \
         unzip \
         yq \
