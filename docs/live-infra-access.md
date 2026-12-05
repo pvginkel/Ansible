@@ -100,7 +100,11 @@ names them in a `Match` block per key at the top of `~/.ssh/config`, so a plain 
 `secretFiles:` mounts it, `/run/secrets/ssh-key-homeassistant`, and its block makes a plain
 `ssh srvhomeassistant.home` log in as root to the Terminal & SSH add-on (public half:
 [`ansible/files/homeassistant.pub`](../ansible/files/homeassistant.pub)). That shell is the add-on's
-container, with the `ha` CLI and `/config`, not the host OS.
+container, with the `ha` CLI and `/config`, not the host OS. Read Home Assistant's live state and
+history through the `homeassistant` MCP (`ha_get_state`, `ha_get_history`) instead: the add-on's
+token gets a 401 from Core's API. This repo's `.mcp.json` and `.claude/settings.json` register it
+as the HomeAssistant repo does, with the `HOMEASSISTANT_MCP_TOKEN` every environment carries, so a
+session started in `/work/Ansible` has it and one started in a sibling folder does not.
 
 Read-only Ansible is fine when it is clearly read-only: `ansible -m setup`, or
 `ansible-playbook --check --diff` against a host where the role itself has no side effects. When in

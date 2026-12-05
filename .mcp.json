@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "homeassistant": {
+      "type": "http",
+      "url": "http://homeassistant-mcp.home/mcp",
+      "headers": {
+        "Authorization": "Bearer ${HOMEASSISTANT_MCP_TOKEN}"
+      }
+    }
+  }
+}
