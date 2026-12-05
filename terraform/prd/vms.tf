@@ -183,7 +183,12 @@ locals {
 
       cpu_cores   = 8
       cpu_sockets = 1
-      memory_mb   = 16 * 1024
+      # 24 GiB (up from 16 on 2026-12-05): srvk8s1 is the Jenkins node and
+      # the trio's overflow, and the only one of the three that can grow —
+      # pve1/pve2 are full 32 GB boards. PilotApp's validation agent asks
+      # ~6.3 GiB, more than was left. pve is at its 128 GB board ceiling:
+      # with this, starting both wrkmariska and srvk8sdev leaves it ~5 GiB.
+      memory_mb = 24 * 1024
 
       managed_disks = [
         { interface = "scsi0", size = 20 },
