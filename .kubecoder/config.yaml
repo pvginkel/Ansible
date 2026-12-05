@@ -27,16 +27,23 @@ repos:
   # The two app deploy monorepos, one directory per app named after its registry
   # key: PlatformAddOnsDeploy for apps deployed from an upstream Helm chart,
   # HomelabAppsDeploy for apps with a chart of their own and no source repo.
-  # Dedicated <App>Deploy repos stay under /work/scratch, except the two in the
+  # Dedicated <App>Deploy repos stay under /work/scratch, except the three in the
   # next block.
   - url: https://github.com/pvginkel/PlatformAddOnsDeploy
   - url: https://github.com/pvginkel/HomelabAppsDeploy
   # The dedicated deploy repos this environment's work rolls through, declared so
   # that track_build.py finds their clones and follows the Argo CD roll (ANS-388):
   # PipelinesDeploy for a JenkinsPipelineUtils build, DevGuidesDeploy for a
-  # DevGuides build.
+  # DevGuides build, PilotDeploy for a PilotApp promotion, which Pilot places in
+  # this environment (ANS-430).
+  #
+  # PilotApp stays out: its pod-start setup wants a postgres this environment
+  # does not run. PilotDeploy has no setup verb, so it starts clean, but its
+  # test verb overlays ../PilotApp's architecture model and needs a PilotApp
+  # clone beside it to go green; track_build.py does not run it.
   - url: https://github.com/pvginkel/PipelinesDeploy
   - url: https://github.com/pvginkel/DevGuidesDeploy
+  - url: https://github.com/pvginkel/PilotDeploy
 
 capabilities:
   github: rw
