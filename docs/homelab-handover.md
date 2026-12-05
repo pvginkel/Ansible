@@ -187,7 +187,7 @@ Terraform manages 12 production VMs (`terraform/prd`) plus 2 disposable scratch 
 
 | VM | vmid | Node | vCPU | RAM | Disks | Role |
 |---|---|---|---|---|---|---|
-| srvk8s1 | 910 | pve | 8 | 16 GiB | 20G + 80G, NVMe passthrough (`zpool2`) | microk8s node |
+| srvk8s1 | 910 | pve | 8 | 24 GiB | 20G + 80G, NVMe passthrough (`zpool2`) | microk8s node |
 | srvk8s2 | 911 | pve1 | 3 | 16 GiB | 20G + 80G + 40G (`zpool3`) | microk8s node |
 | srvk8s3 | 912 | pve2 | 3 | 16 GiB | 20G + 80G + 40G (`zpool4`) | microk8s node |
 | srvk8s4 | 916 | pve | 8 | 32 GiB | 20G + 80G + 240G (`zpool5`) | microk8s node, the only `interactive` VM |
