@@ -90,17 +90,21 @@ the `releases` AppProject and the `argocd-hooks` namespace),
 shared product catalog and the producer manual),
 `JenkinsPipelineUtils` (the shared library every Jenkinsfile in the estate loads, and the source
 of the Jenkins pipeline style guide served at `https://dev-guides.home/pipelines/`; owned by this
-project, its cards in YouTrack `ANS` and its slices in AnsibleSpecs), `SecretRotator`
+project, its cards in YouTrack `ANS` and its slices in AnsibleSpecs; it has no Jenkinsfile or job
+of its own: a push to it starts the `DevGuides` job, which checks it out, rebuilds dev-guides.home
+and pins into `DevGuidesDeploy`, so follow it with `track_build.py DevGuides --hash <JPU sha>`),
+`SecretRotator`
 (the OpenBao rotation platform, run nightly on srviac as an `iac` pipeline; YouTrack `SR`), `SOPs`
 (the standard operating procedures and their GitHub Pages site, above), and the two app deploy
 monorepos, `PlatformAddOnsDeploy` (each app deployed from an upstream Helm chart) and
 `HomelabAppsDeploy` (each app with a chart of its own and no source repo), one directory per app
 named after its registry key; slices 056–059 cite them as `/work/scratch/<Monorepo>`, read that as
-`/work/<Monorepo>`. Three dedicated app deploy repos are declared too, the ones this environment's
-work rolls through, so `track_build.py` follows their Argo CD roll: `PipelinesDeploy` (a
-JenkinsPipelineUtils build), `DevGuidesDeploy` (a DevGuides build) and `PilotDeploy` (a PilotApp
-promotion, which Pilot places here). `PilotApp` is not declared, its setup wanting a postgres this
-environment does not run, so `PilotDeploy`'s test verb, which overlays `../PilotApp`'s architecture
+`/work/<Monorepo>`. Two dedicated app deploy repos are declared too, the ones this environment's
+work rolls through, so `track_build.py` follows their Argo CD roll: `DevGuidesDeploy` (a DevGuides
+build, which a JenkinsPipelineUtils push starts too) and `PilotDeploy` (a PilotApp promotion, which
+Pilot places here). `PipelinesDeploy`, pipelines.home's deploy repo, is declared as well, though no
+build has pinned into it since JenkinsPipelineUtils' own job went (AIWF-81, ANS-436). `PilotApp` is
+not declared, its setup wanting a postgres this environment does not run, so `PilotDeploy`'s test verb, which overlays `../PilotApp`'s architecture
 model, needs a `/work/PilotApp` clone first. The set is
 declared in `.kubecoder/config.yaml`; adding an ordinary entry needs no restart — clone it to the
 path the entry resolves to, run `kc project setup` in it, and add it to `Ansible.code-workspace` in

@@ -33,9 +33,13 @@ repos:
   - url: https://github.com/pvginkel/HomelabAppsDeploy
   # The dedicated deploy repos this environment's work rolls through, declared so
   # that track_build.py finds their clones and follows the Argo CD roll (ANS-388):
-  # PipelinesDeploy for a JenkinsPipelineUtils build, DevGuidesDeploy for a
-  # DevGuides build, PilotDeploy for a PilotApp promotion, which Pilot places in
-  # this environment (ANS-430).
+  # DevGuidesDeploy for a DevGuides build, which a JenkinsPipelineUtils push
+  # starts too: JenkinsPipelineUtils has no job of its own, so a push to it is
+  # followed with `track_build.py DevGuides --hash <JPU sha>`; PilotDeploy for a
+  # PilotApp promotion, which Pilot places in this environment (ANS-430).
+  # PipelinesDeploy, pipelines.home's deploy repo, stays declared, though no
+  # build has pinned into it since JenkinsPipelineUtils' own job went (AIWF-81,
+  # ANS-436).
   #
   # PilotApp stays out: its pod-start setup wants a postgres this environment
   # does not run. PilotDeploy has no setup verb, so it starts clean, but its
