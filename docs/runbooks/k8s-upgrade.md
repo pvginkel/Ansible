@@ -8,12 +8,13 @@ A pre-flight assertion runs first per host: refuses to step microk8s by more tha
 
 Then for each cluster member, one node at a time (`serial: 1`):
 
-1. **Drain** the node from the cluster primary, ignoring DaemonSets and accepting emptyDir loss. Skipped on single-node clusters.
-2. **Snap-refresh microk8s** to the channel pinned in `group_vars/k8s_<cluster>.yml` (or overridden in `host_vars/<host>.yml`). Forces a refresh every run via `state: refreshed` — picks up patch revisions within the same channel (e.g. `1.32.13` → `1.32.14`); no-op when already at the latest revision in the channel.
-3. **`apt full-upgrade`** — picks up kernel, security, and package updates.
-4. **Reboot** if `/var/run/reboot-required` is present (kernel/glibc/etc.).
-5. **Wait for microk8s `Ready`** — both after snap-refresh and after reboot.
-6. **Uncordon** the node from the primary. Skipped on single-node clusters.
+1. **Wait for Jenkins builds.** The node is cordoned first, so no new build agent lands on it. The playbook then waits up to 60 minutes for the `jenkins-prd` build agents still running on it to finish, and drains anyway once that bound runs out. Skipped on single-node clusters. See [Jenkins builds on the node being drained](#jenkins-builds-on-the-node-being-drained).
+2. **Drain** the node from the cluster primary, ignoring DaemonSets and accepting emptyDir loss. Skipped on single-node clusters.
+3. **Snap-refresh microk8s** to the channel pinned in `group_vars/k8s_<cluster>.yml` (or overridden in `host_vars/<host>.yml`). Forces a refresh every run via `state: refreshed` — picks up patch revisions within the same channel (e.g. `1.32.13` → `1.32.14`); no-op when already at the latest revision in the channel.
+4. **`apt full-upgrade`** — picks up kernel, security, and package updates.
+5. **Reboot** if `/var/run/reboot-required` is present (kernel/glibc/etc.).
+6. **Wait for microk8s `Ready`** — both after snap-refresh and after reboot.
+7. **Uncordon** the node from the primary. Skipped on single-node clusters.
 
 If any step fails on a node, the playbook stops; nothing else moves. The cordoned/drained node stays cordoned until the operator either uncordons by hand or re-runs after fixing the cause.
 
@@ -131,6 +132,35 @@ dead weight: retire it (delete `Jenkinsfile.iac-scheduled-calico` and
 deliberate defense-in-depth net. Check the bundled Calico version with
 `microk8s kubectl -n kube-system get ds calico-node -o jsonpath='{.spec.template.spec.containers[0].image}'`
 and cross-reference the issue.
+
+## Jenkins builds on the node being drained
+
+Jenkins's build agents are bare pods in the `jenkins-prd` namespace. The Kubernetes plugin creates and deletes them itself, so they have no owner. That is why the drain runs with `--force`, and `--force` kills the build running in them. `srvk8s1` is Jenkins's preferred node (`homelab.local/jenkins: preferred`), so it usually holds the agents. On 2026-12-05 an off-schedule roll there, while pushes to this repo landed builds one after another, got through only because the operator cordoned the node by hand and waited (ANS-435).
+
+The playbook now does that itself. Right after the cordon, it reads the node's agent pods from the primary every 30 seconds:
+
+```sh
+microk8s kubectl get pods -n jenkins-prd -l jenkins=slave \
+    --field-selector spec.nodeName=<node> -o wide
+```
+
+The wait ends once no agent pod is left running on the node. A pod that is already being deleted doesn't count: its build is over, and a wedged one is the stale-terminating sweep's job. The plugin puts `jenkins=slave` on every agent pod, and the controller pod (`app=jenkins`) and its sibling Deployments don't carry it. The namespace, the selector and the bound are `update_k8s_jenkins_agent_*` in the roll play's `vars:` block.
+
+**The bound is 60 minutes**, 120 × 30 s. From late November to 2026-12-06 the longest pod-agent builds were PilotApp/Build-Main's, at 25 to 45 minutes (about 26 typical). Every other job finished within 21 minutes. A node with no agent on it pays one read, which is the norm at the scheduled Sunday 04:00 run. A node with a long build on it adds up to an hour to the roll, inside the scheduled job's 4-hour timeout.
+
+**When the bound runs out, the drain goes ahead** and kills the builds that are left, as every drain did before this wait existed. The roll doesn't fail, because:
+
+- a build still running after an hour is hung or waiting on someone;
+- a failed cycle would leave this node and every node after it without updates until the next run;
+- the cycle's rescue would uncordon the node, straight back into Jenkins's rotation.
+
+In the run output, the task `Wait for the jenkins-prd build agents to finish on <node>` shows as failed with `...ignoring`. The next task, `Name the jenkins-prd build agents the drain will kill on <node>`, lists the pods whose builds the drain kills. If the primary didn't answer, it says so instead. Re-run those builds after the roll.
+
+Before an off-schedule roll, see where the agents are:
+
+```sh
+microk8s kubectl get pods -n jenkins-prd -l jenkins=slave -o wide
+```
 
 ## Drain blocked by a PodDisruptionBudget
 

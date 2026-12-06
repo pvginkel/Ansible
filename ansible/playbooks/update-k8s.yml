@@ -14,7 +14,10 @@
 #      Deployment carrying iac.webathome.org/pre-drain=true) so they
 #      move to a healthy peer before the drain. See
 #      tasks/pre-drain-handoff.yml.
-#   2. Drain via the cluster primary (skipped on single-node clusters).
+#   2. Wait, up to a bound, for the jenkins-prd build agents on the
+#      cordoned node to finish, then drain via the cluster primary
+#      (both skipped on single-node clusters). Past the bound the
+#      drain goes ahead and kills what is left.
 #   3. Refresh the microk8s snap to the channel pinned in group_vars
 #      / host_vars — no-op when already current.
 #   4. apt full-upgrade — kernel + security + package updates.
@@ -185,6 +188,23 @@
     # standing between a failed run and a node stranded out of rotation,
     # and they run at the moment the API is least likely to answer.
     update_k8s_uncordon_retries: 30
+
+    # Where Jenkins's build agents run, and the bound a cordoned node waits
+    # for the ones on it to finish before the drain kills them. The
+    # Kubernetes plugin labels every agent pod jenkins=slave; the
+    # controller's own pod and its sibling Deployments do not carry it.
+    #
+    # 120 × 30s = 60 minutes. The longest pod-agent builds of late
+    # November to 2026-12-06 were PilotApp/Build-Main's, 25 to 45 minutes
+    # (about 26 typical); every other job finished inside 21. A build
+    # still running after an hour is hung or waiting on someone, and
+    # killing it costs no more than the drain always did. The wait ends
+    # as soon as the node holds no live agent, so a quiet node, the
+    # Sunday-morning norm, pays one read.
+    update_k8s_jenkins_agent_namespace: jenkins-prd
+    update_k8s_jenkins_agent_selector: jenkins=slave
+    update_k8s_jenkins_agent_wait_retries: 120
+    update_k8s_jenkins_agent_wait_delay: 30
   tasks:
     - name: Read currently-installed microk8s version
       # Output (last line):
@@ -330,6 +350,73 @@
           # Cordons the node and rollout-restarts opt-in Deployments off
           # it before the drain below fires. See tasks/pre-drain-handoff.yml.
           ansible.builtin.import_tasks: tasks/pre-drain-handoff.yml
+
+        # Jenkins's build agents are bare pods: the Kubernetes plugin creates
+        # and deletes them itself, so they carry no ownerReferences, which is
+        # why the drain below needs --force, and --force kills the build
+        # running in them. srvk8s1 is Jenkins's preferred node
+        # (homelab.local/jenkins: preferred), so an off-schedule roll there
+        # while pushes land builds one after another killed them until the
+        # operator cordoned by hand and waited (ANS-435). The cordon above
+        # already keeps new agents off this node; this waits for the ones
+        # still running, up to the bound in the play's vars: block. Pods
+        # already being deleted are not counted: their build is over, and a
+        # wedged one is the stale sweep's below.
+        #
+        # Past the bound the drain goes ahead and kills what is left, as it
+        # always did, rather than failing the roll: a build still running
+        # then is hung or waiting on someone, a failed cycle would leave this
+        # node and every one after it un-updated, and its rescue would
+        # uncordon the node straight back into Jenkins's rotation. The
+        # failed attempt is ignored on purpose; the next task names the pods.
+        - name: Wait for the jenkins-prd build agents to finish on {{ inventory_hostname }}
+          ansible.builtin.command:
+            argv:
+              - microk8s
+              - kubectl
+              - get
+              - pods
+              - --namespace
+              - "{{ update_k8s_jenkins_agent_namespace }}"
+              - --selector
+              - "{{ update_k8s_jenkins_agent_selector }}"
+              - --field-selector
+              - "spec.nodeName={{ inventory_hostname }}"
+              - -o
+              - json
+          delegate_to: "{{ microk8s_primary_host }}"
+          # Not under --check: the cordon and the drain it sits between
+          # don't run there, so nothing would stop new agents landing and
+          # the wait would burn its whole bound on a preview.
+          when:
+            - _cluster_peer_count | int > 1
+            - not ansible_check_mode
+          register: _jenkins_agents
+          vars:
+            _live_agents: >-
+              {{ _jenkins_agents.stdout | default('{}', true) | from_json
+                 | json_query('items[?metadata.deletionTimestamp == null].metadata.name') }}
+          until:
+            - _jenkins_agents is succeeded
+            - _live_agents | length == 0
+          retries: "{{ update_k8s_jenkins_agent_wait_retries }}"
+          delay: "{{ update_k8s_jenkins_agent_wait_delay }}"
+          changed_when: false
+          ignore_errors: true
+
+        - name: Name the jenkins-prd build agents the drain will kill on {{ inventory_hostname }}
+          ansible.builtin.debug:
+            msg: >-
+              Still running on {{ inventory_hostname }} after
+              {{ (update_k8s_jenkins_agent_wait_retries | int) * (update_k8s_jenkins_agent_wait_delay | int) // 60 }}
+              minutes, so the drain kills their builds:
+              {{ (_jenkins_agents.stdout | default('{}', true) | from_json
+                  | json_query('items[?metadata.deletionTimestamp == null].metadata.name')
+                  | join(', ')) if _jenkins_agents.rc | default(1) == 0
+                 else 'unknown, the primary did not answer: ' ~ (_jenkins_agents.stderr | default('')) }}
+          when:
+            - _cluster_peer_count | int > 1
+            - _jenkins_agents is failed
 
         # A pod whose volume mount has wedged never finishes terminating,
         # and `kubectl drain` waits on it for the full --timeout below —
