@@ -4,19 +4,22 @@ pve_node: pve
 workload_class: background
 
 # Capability labels per decisions.md "k8s node capability labels".
-# `performance: high` moved to srvk8s4 (the new high-performance node);
-# srvk8s1 keeps only `storage: zpool2` (its NVMe-passthrough ZFS pool,
-# which the iac-provisioner DaemonSet schedules against). The
-# strategic-merge patch can't delete the old label from the live Node —
-# that was a one-shot `kubectl label node srvk8s1 homelab.local/performance-`.
+# `performance: medium` ranks srvk8s1 (8 vCPUs, pve's E-cores) between
+# srvk8s4 (`high`, pve's P-cores) and the two small nodes, srvk8s2 and
+# srvk8s3 (`low`). A pod that must run here requires it, as Pilot's does;
+# it has no taint of its own. `storage: zpool2` is the node's
+# NVMe-passthrough ZFS pool, which the iac-provisioner DaemonSet
+# schedules against.
 #
 # `jenkins: preferred` makes srvk8s1 (8 vCPUs, the E-cores) Jenkins's
 # preferred node. Agent pods prefer the label and tolerate the matching
-# PreferNoSchedule taint below; every other pod schedules here only when
-# srvk8s2/srvk8s3 can't fit it, so srvk8s1 stays the overflow node. The
-# taint is soft, so DaemonSets and the zpool2 hostPath workloads (required
-# affinity to this node) are unaffected.
+# PreferNoSchedule taint below; every other pod that doesn't require this
+# node schedules here only when srvk8s2/srvk8s3 can't fit it, so srvk8s1
+# stays the overflow node. The taint is soft, so DaemonSets, the zpool2
+# hostPath workloads and Pilot's pod (required affinity to this node) are
+# unaffected.
 k8s_node_labels:
+  homelab.local/performance: medium
   homelab.local/storage: zpool2
   homelab.local/jenkins: preferred
 

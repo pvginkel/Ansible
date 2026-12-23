@@ -3,10 +3,14 @@ vm_id: 911
 pve_node: pve1
 workload_class: background
 
-# Carries ZFS pool zpool3 for the postgres-pas substrate. The label makes
-# the iac-provisioner DaemonSet (which runs the host `zfs` for the provider)
-# schedule here.
+# Capability labels per decisions.md "k8s node capability labels".
+# `performance: low` marks one of the two small nodes; srvk8s1 is `medium`
+# and srvk8s4 `high`. It has no taint: general workloads run here.
+# `storage: zpool3` is the ZFS pool the node carries for the postgres-pas
+# substrate, and makes the iac-provisioner DaemonSet (which runs the host
+# `zfs` for the provider) schedule here.
 k8s_node_labels:
+  homelab.local/performance: low
   homelab.local/storage: zpool3
 
 # Empty ZFS pool on the scsi2 virtual disk (terraform/prd/vms.tf). The zfs
