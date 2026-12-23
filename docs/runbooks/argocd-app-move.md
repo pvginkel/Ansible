@@ -247,24 +247,28 @@ reads:
 git -C /work/DockerImages push origin HEAD:main && git -C /work/DockerImages rev-parse HEAD > $REC/pins-pushed-$APP.txt
 ```
 
-The push rebuilds the app's images: DockerImages builds every image whose folder a push changed
-(`utils.hasChanges("${image}/.*")`), `deploy-pins.json` included, and pins the new tag at every
-entry of that image, in `$APP/` and in any other repo an entry names, which rolls as it does on any
-build (jenkins' `mcp-filter` also pins trello-mcp). From here every build of the app's images pins
-into `$APP/`, the push's own build first. An app with no entry pushes nothing and skips the wait;
-neither pilot had one.
+The push rebuilds nothing: DockerImages builds an image only for a change to a file other than its
+`deploy-pins.json`. Its build writes each image's current tag, the highest build number in the
+registry, at the re-pointed entries alone (DockerImages `tools/collect-new-pins.py`), so no other
+repo the image's entries name rolls. The directory normally holds that tag already, from step 1's
+subtree, and then nothing is committed. So the push changes `deploy-pins.json` files only: another
+changed file in an image's folder rebuilds that image and pins the new tag at every entry of it, in
+any other repo too (jenkins' `mcp-filter` also pins trello-mcp). From here every build of the app's
+images pins into `$APP/`. An app with no entry pushes nothing and skips the wait; neither pilot had
+one.
 
-**The wait**, before step 3. Two builds leave pins the move must take in first. A DockerImages
-build that started before the push can still commit a pin to `$OLD`: the job sets
+**The wait**, before step 3. Two kinds of build leave pins the move must take in first. A
+DockerImages build that started before the push can still commit a pin to `$OLD`: the job sets
 `disableConcurrentBuilds()` without `abortPrevious`, under a 180-minute `timeout` (DockerImages
 `Jenkinsfile`, `options`), so the push queues behind a running build instead of ending it, and
 that build pins from its own checkout (its `Checkout` stage feeds `collectPins`), the entries as
-they were before the push. The build that checks out the push pins the rebuilt tags into `$APP/`
-while the app runs `$OLD`'s, which step 6's diff would show. Builds run one at a time, so once a
-finished build has checked out the push, every build before it is done. Run the opening read's
-`pinwait` until it prints `pin push: built by #<n>` and `$OLD main: in $MONO`, with no `pins
-differ` line; its log, `$REC/pins-wait-$APP.log`, is the record that the wait ended before the
-rename.
+they were before the push. A build of the app's images after the push, for a source change or by
+the version poller, pins its tags into `$APP/` while the app runs `$OLD`'s, which step 6's diff
+would show; so does the push's own build where `$OLD` was not at the current tag. Builds run one at
+a time, so once a finished build has checked out the push, every build before it is done. Run the
+opening read's `pinwait` until it prints `pin push: built by #<n>` and `$OLD main: in $MONO`, with
+no `pins differ` line; its log, `$REC/pins-wait-$APP.log`, is the record that the wait ended before
+the rename.
 
 - `pin push: not built`: with `running: #<n>`, follow that build to its end, `track_build.py
   DockerImages --buildnr <n>`, which also waits for Argo CD to roll any pin it pushed; with no
@@ -279,15 +283,15 @@ rename.
     https://github.com/pvginkel/$OLD.git main
   ```
 
-  A line both sides pinned keeps the directory's tag, the later build's. Then step 1's prediction
-  again, `/work/scratch/$OLD` fetched first so that `OLDREV` is that head, the push, and the read
-  again.
+  A line both sides pinned keeps the directory's tag, the same build's or a later one's. Then
+  step 1's prediction again, `/work/scratch/$OLD` fetched first so that `OLDREV` is that head, the
+  push, and the read again.
 - `$APP/<file>: pins differ from $OLD`, with `$OLD main: in $MONO`, before step 3: a build pinned
-  rebuilt images into the directory, the push's own among them. The app takes them through `$OLD`,
-  before the rename, as it takes any pin: each file the read names goes to `$OLD` as the directory
-  has it, and the old Application syncs it at the old key. Once any stage's state has left its old
-  key the read prints `pin wait: closed` instead and nothing goes to `$OLD`, keycloak's other stage
-  included; step 6's diff shows a later rebuild's pins.
+  a tag into the directory that `$OLD` lacks. The app takes it through `$OLD`, before the rename, as
+  it takes any pin: each file the read names goes to `$OLD` as the directory has it, and the old
+  Application syncs it at the old key. Once any stage's state has left its old key the read prints
+  `pin wait: closed` instead and nothing goes to `$OLD`, keycloak's other stage included; step 6's
+  diff shows a later rebuild's pins.
 
   ```sh
   cd /work/scratch/$OLD && git pull -q --ff-only
@@ -296,7 +300,7 @@ rename.
   track_build.py --deploy $OLD main $(git rev-parse HEAD)
   ```
 
-  The app rolls onto the rebuilt images. The read then shows `$OLD main: ahead of $MONO`, the
+  The app rolls onto the images at those tags. The read then shows `$OLD main: ahead of $MONO`, the
   bullet above.
 
 ### 3. The state rename
@@ -501,9 +505,9 @@ SHA. Never a hard refresh: it re-renders at HEAD and runs the app's hook (argo-c
 - **The wait (2) before the rename (3):** a DockerImages build that started before the pin push
   writes its pins from the entries it checked out, into `$OLD`, and the push queues behind it
   rather than ending it. Before the rename its pin syncs the old Application against the state;
-  after it, against an empty one. The push's own build pins the app's rebuilt images into `$APP/`:
-  before the rename they reach the app through `$OLD`; after it, step 6's diff shows them and
-  rule (2) parks the move.
+  after it, against an empty one. A build after the push pins the app's rebuilt images into
+  `$APP/`: before the rename they reach the app through `$OLD`; after it, step 6's diff shows them
+  and rule (2) parks the move.
 - **The directory pushed (1) before the plan (4):** the plan clones the monorepo at its SHA.
 - **The rename (3) and a clean plan (4) before the switch (5):** the switched Application's first
   sync applies at the new key, which has to hold the state by then.
