@@ -3,7 +3,7 @@
 Each test runs the script under a pseudo-terminal, as `ssh -t` does, against the real tmux on a
 server of its own (TMUX_TMPDIR, HOME and so the config are scratch directories). Stub `sudo` and
 `iac` come first on PATH: `iac` records its arguments and then stands in for the UI, either running
-until the server is killed or printing a failure and exiting with STUB_EXIT.
+until the server is killed, with a copy on Enter, or printing a failure and exiting with STUB_EXIT.
 
 Run: python3 -m unittest discover -s support/iac-agent/tests
 """
@@ -32,6 +32,7 @@ STUBS = {
     "iac": (
         'printf \'%s\\n\' "$*" >>"$STUB_LOG"\n'
         'if [ -n "$STUB_EXIT" ]; then echo "the ui failed"; exit "$STUB_EXIT"; fi\n'
+        'echo "the ui is up"; read -r _\n'
         "printf '\\033]52;c;%s\\a' \"$STUB_COPY\"\n"
         "exec sleep 600\n"
     ),
@@ -156,6 +157,10 @@ class SecretRotatorUi(unittest.TestCase):
 
     def test_copy_reaches_the_terminal(self):
         client = self.start()
+        # tmux drops a copy while no attached client has drawn the pane yet, so the copy waits for
+        # the UI to be on the client's screen, as the operator's key press does.
+        self.wait_for("the UI on the screen", lambda: b"the ui is up" in client.output())
+        self.tmux("send-keys", "-t", SESSION, "Enter")
 
         payload = self.env["STUB_COPY"].encode()
         self.wait_for("the OSC 52 sequence", lambda: payload in client.output())
