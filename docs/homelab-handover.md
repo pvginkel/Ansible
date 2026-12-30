@@ -141,7 +141,7 @@ no config export in git — but it is reachable over SSH as `root` with the
 |---|---|---|---|---|---|
 | Intranet | untagged (1) | 10.1.0.0/16 | 10.1.0.1 | **relay → 10.2.1.10** | RA only |
 | Kubernetes | 2 | 10.2.0.0/16 | 10.2.0.1 | none | RA only |
-| IoT | 3 | 10.3.0.0/16 | 10.3.0.1 | **relay → 10.2.1.10** | RA only |
+| IoT | 3 | 10.3.0.0/16 | 10.3.0.1 | **relay → 10.2.1.10** | none |
 | Guest | 4 | 10.4.0.0/16 | 10.4.0.1 | **relay → 10.2.1.10** | none |
 | One-Click VPN | — | 192.168.12.0/24 | 192.168.12.1 (`wgsrv1`) | WireGuard remote access | |
 
