@@ -148,11 +148,25 @@ no config export in git — but it is reachable over SSH as `root` with the
 **DHCP is relayed, not served.** Read live on 2026-09-25 from `/run/dnsmasq.dhcp.conf.d/`:
 UniFi's own dnsmasq runs with `dhcp-relay=<gateway>,10.2.1.10` on `br0` (Intranet), `br3`
 (IoT) and `br4` (Guest), and no `dhcp-range` for IPv4 anywhere. The in-cluster dnsmasq
-picks the range from the relay's gateway address. Its lease file holds only 10.1.x leases,
-so IoT and Guest are relayed but have no DHCP clients today. IPv6 is SLAAC from router
+picks the range from the relay's gateway address. IoT has had DHCP clients since 2026-12-30;
+Guest is relayed but had none when this was read. IPv6 is SLAAC from router
 advertisements, with no DHCPv6. The router's stored DHCP settings for Intranet and IoT name
 resolvers **10.2.1.2 and 10.2.1.3**, the two dnsmasq replicas' MetalLB addresses. See §6 for
 why the missing fallback matters.
+
+**The IoT network** (set up 2026-12-30, read live that day). The SSID `Thing-Fish IoT` puts its
+clients on VLAN 3; `Thing-Fish` puts them on Intranet. IoT sits in the router's Internal zone with
+its internet access switched off, and two firewall policies of our own go before the built-in ones:
+
+- `IoT NTP` allows UDP 123 to the internet. Firmware built with `CONFIG_NETWORK_ENABLE_SNTP` (the
+  paper clock, the calendar and the infra statistics display) reports no network until
+  `pool.ntp.org` has answered, so without this policy it hangs at startup.
+- `IoT to Intranet` blocks **new** connections from IoT to 10.1.0.0/16. Replies pass, and the
+  Kubernetes network, which holds DNS, MQTT and the ingress, stays open.
+
+VLAN 3 reaches the access points only because the EdgeSwitch tags it, on its port 9 and on the
+access points' ports. That is set by hand in the switch's web UI. A client that joins the SSID and
+gets no address points there first.
 
 **Physical topology.** The UDM Pro is the only switch in the estate that this documentation
 can see, plus one downstream switch it cannot:
@@ -167,7 +181,7 @@ can see, plus one downstream switch it cannot:
   the router chassis.
 - `eth10` — the SFP+ LAN port, **negotiated at 1 Gb**, trunked with VLANs 2/3/4. LLDP reports
   its neighbour as chassis `f4:e2:c6:b4:65:3a` port `0/9` — a **Ubiquiti EdgeSwitch**, which
-  carries 33 learned MACs (the rest of the house) but sees only VLAN 1 in practice.
+  carries 33 learned MACs (the rest of the house) on VLAN 1, and VLAN 3 to the access points.
 
 **Adopted UniFi devices**: the UDM Pro and four access points — three U6 Pro
 (`10.1.1.50`, `10.1.1.158`, `10.1.1.72`) and one U6 Mesh (`10.1.1.13`), all on 6.8.2. No
