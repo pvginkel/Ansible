@@ -22,9 +22,18 @@ Two distinct identities are in play. Keep them separate.
 
 The `bpg/proxmox` provider uploads cloud-init snippets over SSH (the Proxmox API has no snippets endpoint), authenticating as `root` on the target PVE node. It reads the key from `ssh-agent` only — `~/.ssh/config` is ignored, so a `User`/`IdentityFile` mapping there will not help.
 
-Dedicated keypair: `id_ed25519_pve` (private half in the cloud-synced attachments folder; public half tracked in this repo at [`ansible/files/pve.pub`](../../ansible/files/pve.pub)). Restore the private key onto this workstation at `~/.ssh/id_ed25519_pve` (`chmod 600`).
+Dedicated keypair: `id_ed25519_pve`, comment `pve-root`. The private half is `ssh-key-pve` in OpenBao's `kv/eso/prd/kubecoder/prd/catalog`, which a KubeCoder environment of this repo gets at its start; the operator's own copies are in RoboForm, in the cloud-synced attachments folder and on this workstation, as the way in when OpenBao is down. The public half is tracked in this repo at [`ansible/files/pve.pub`](../../ansible/files/pve.pub). Put the private key on this workstation at `~/.ssh/id_ed25519_pve` (`chmod 600`), after `. scripts/bao-login.sh`:
 
-One-time install on each PVE node — append `pve.pub` to `/root/.ssh/authorized_keys` on `pve`, `pve1`, `pve2`. Easiest path is to paste it via the Proxmox web shell on each node.
+```sh
+(umask 077; bao kv get -mount=kv -field=ssh-key-pve eso/prd/kubecoder/prd/catalog > ~/.ssh/id_ed25519_pve.new)
+ssh-keygen -lf ~/.ssh/id_ed25519_pve.new; ssh-keygen -lf ansible/files/pve.pub    # the same fingerprint
+mv ~/.ssh/id_ed25519_pve.new ~/.ssh/id_ed25519_pve
+```
+
+It logs in as `root` in two places, neither managed by a role:
+
+- **The PVE nodes** `pve`, `pve1` and `pve2` share one file, `/etc/pve/priv/authorized_keys`, which `/root/.ssh/authorized_keys` links to on each. One line added on one node is there on all three.
+- **The router**, `root@router.home`: `/root/.ssh/authorized_keys` on the device itself. The update to UniFi OS 6.0.19 left the file of 2026-08-09 as it was, and nothing found on the device writes it or puts an older one back (read 2026-12-30). Look at it again after a firmware update all the same.
 
 Per-shell: load it into the agent.
 
@@ -41,6 +50,15 @@ The homelab host CA in `~/.ssh/known_hosts`: the bpg provider has its own SSH cl
 ```
 
 With none of its key variables set, the script writes no key, only the `@cert-authority` lines of `ansible/files/known_hosts.d/homelab`, and it removes a homelab CA line that file no longer carries. Run it again whenever that file changes, as an [SSH host CA rotation](ssh-host-ca-rotation.md) does twice.
+
+#### Renewing the key
+
+Done by hand, last on 2026-12-30:
+
+1. Make the new pair on tmpfs, comment `pve-root`, and add its public half beside the old one on one node and on the router. Log in to all four machines with the new key alone (`ssh -F /dev/null -o IdentitiesOnly=yes -o IdentityAgent=none -i <key>`).
+2. Write the private half as a patch of its one key, since the leaf holds KubeCoder's whole catalog: `bao kv patch -mount=kv -method=patch -cas=<current version> eso/prd/kubecoder/prd/catalog ssh-key-pve=- < <key>`. Then force the sync of ExternalSecret `kubecoder-prd/kubecoder-secret-catalog` ([argocd.md](argocd.md)). KubeCoder's controller needs no restart. A running environment keeps the old key until `kc env restart` or a stop and start.
+3. Commit `ansible/files/pve.pub`, and replace the operator's copies.
+4. Take the old line off one node and the router, by its key text, since both lines carry the same comment.
 
 ### `ansible` service key — used by Ansible to reach managed VMs as `ansible`
 
@@ -68,7 +86,7 @@ Host wrkscratch* wrkscratch*.home k8s* ceph*
 
 ### Why not reuse one key for both paths?
 
-The two identities have different lifecycles and blast radii. The `ansible` key is sprayed onto every managed Ubuntu VM and committed to the repo (public half); rotating it is a fleet-wide operation. The operator key authorizes a human at the keyboard against PVE's root account; rotating it is a couple of `authorized_keys` edits. Folding them together means an `ansible`-key rotation also breaks Terraform, and a re-keying of `root@pve*` also breaks playbook runs on managed VMs. Cheap to keep separate; expensive to disentangle later.
+The two identities have different lifecycles and blast radii. The `ansible` key is sprayed onto every managed Ubuntu VM and committed to the repo (public half); rotating it is a fleet-wide operation. The operator key authorizes a human at the keyboard against PVE's root account; rotating it is two `authorized_keys` edits, one OpenBao key and the operator's copies. Folding them together means an `ansible`-key rotation also breaks Terraform, and a re-keying of `root@pve*` also breaks playbook runs on managed VMs. Cheap to keep separate; expensive to disentangle later.
 
 ## ansible-vault passphrase
 

@@ -123,7 +123,7 @@ so a rebuilt PVE node needs its bridges configured by hand.
 
 ### The edge: UDM Pro
 
-The router is a **UniFi Dream Machine Pro**, firmware 5.1.26, ARM64, 4 GB RAM, at
+The router is a **UniFi Dream Machine Pro**, UniFi OS 6.0.19 (read 2026-12-30), ARM64, 4 GB RAM, at
 `router.home` / 10.1.0.1. It is *not* managed by this estate — no Ansible role, no Terraform,
 no config export in git — but it is reachable over SSH as `root` with the
 `id_ed25519_pve` key, and everything below was read from it live.
@@ -249,7 +249,8 @@ no performance/efficiency split to exploit.
 - **Terraform** works from the dev pod — state reads, `plan` and `apply` — because the Proxmox
   credentials reach it as `TF_VAR_*`. The `IaC/*` Jenkins pipelines run the same thing on
   `srviac`, which stays up when Kubernetes is down.
-- **The UDM Pro** accepts the `id_ed25519_pve` key as `root` at `router.home`. Its UniFi
+- **The UDM Pro** accepts the `id_ed25519_pve` key as `root` at `router.home`; how it keeps that
+  key is in [operator-workstation.md](runbooks/operator-workstation.md). Its UniFi
   controller configuration lives in a local MongoDB on port 27117 (database `ace`), which is
   where the network, device and port definitions in §3 were read from. Treat this access as
   read-only: nothing in this estate reconciles the router, so any change made there is
