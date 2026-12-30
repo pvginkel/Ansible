@@ -788,10 +788,18 @@ GitHub refused the token: run the call without `| jq -r .url` and read its `mess
 own next key and deletes the key it replaced. For that, its project needs the Identity and Access
 Management (IAM) API, and the account the role Service Account Key Admin on itself. That role gives
 it `iam.serviceAccountKeys.create`, `.list` and `.delete` on itself, and nothing on any other
-account. In Google's Cloud Shell, https://shell.cloud.google.com, logged in as the projects' owner:
+account. Read the two accounts from their key files:
 
 ```sh
-for a in calendar-display@calendar-display-437018 firebase-adminsdk-pnf91@org-webathome-mydownloads; do p=${a#*@}; m=$a.iam.gserviceaccount.com; gcloud services enable iam.googleapis.com --project="$p" && gcloud iam service-accounts add-iam-policy-binding "$m" --project="$p" --member="serviceAccount:$m" --role=roles/iam.serviceAccountKeyAdmin --condition=None; done
+bao kv get -mount=kv -field=key_json eso/prd/calendar-support/prd/google-service-account </dev/null | jq -r .client_email
+bao kv get -mount=kv -field=firebase-service-account.json eso/prd/media/prd/mydownloads-firebase </dev/null | jq -r .client_email
+```
+
+In Google's Cloud Shell, https://shell.cloud.google.com, logged in as the projects' owner. An
+account's project is what stands between its `@` and the first dot:
+
+```sh
+for m in <the first account> <the second account>; do p=${m#*@}; p=${p%%.*}; gcloud services enable iam.googleapis.com --project="$p" && gcloud iam service-accounts add-iam-policy-binding "$m" --project="$p" --member="serviceAccount:$m" --role=roles/iam.serviceAccountKeyAdmin --condition=None; done
 ```
 
 **Reading:** `Updated IAM policy for serviceAccount […]` for each of the two, with
