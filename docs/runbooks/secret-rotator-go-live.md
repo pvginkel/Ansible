@@ -24,6 +24,10 @@ Context:
   before the next one starts.
 - **No secret on a screen, on a command line or in a file.** A token is typed at a hidden prompt
   (`read -rs`) and piped into `bao kv put`. Every check authenticates without printing.
+- **The seven tokens made by hand on a website** go in through `scripts/rotator-token.py <name>`:
+  steps 4 and 5, wave 2, wave 4 and the `ssh-key` kind. It asks for the token without showing it,
+  tries it on its site, and stores it. They need none of the other steps, so they can be stored
+  before step 1. Then those steps only check them, `scripts/rotator-token.py --check all`.
 - **Shell.** Set this up in each bash shell that runs these steps. Re-source `bao-login.sh` once
   `bao` answers `permission denied`, which means its token has expired.
 
@@ -170,18 +174,19 @@ srviac 'secret-rotator audit'
 
 1. In Telegram, ask @BotFather (`/newbot`) for the rotator's bot. It answers with the bot's
    token.
-2. Add the bot to the Homelab Alerts group.
+2. Add the bot to the Homelab Alerts group, which Telegram shows as `Alerts`.
 3. Store the token:
 
    ```sh
-   read -rs tok && printf %s "$tok" | bao kv put -mount=kv rotator/telegram token=-; unset tok
+   cd /work/Ansible && scripts/rotator-token.py telegram
    ```
 
-4. Read the group's chat id from the bot's updates. Being added to the group is one of them:
+4. Read the group's chat id. Alertmanager's bot posts in the same group, so its leaf holds it, in a
+   key that is no secret. (The new bot's own updates name it too, but Telegram drops them after 24
+   hours.)
 
    ```sh
-   bao kv get -mount=kv -field=token rotator/telegram </dev/null \
-     | python3 -c 'import json, sys, urllib.request; t = sys.stdin.read().strip(); r = json.load(urllib.request.urlopen(f"https://api.telegram.org/bot{t}/getUpdates"))["result"]; print(sorted({(v["chat"]["id"], v["chat"].get("title")) for u in r for v in u.values() if isinstance(v, dict) and "chat" in v}))'
+   bao kv get -mount=kv -field=chat_id eso/prd/prometheus/prd/telegram </dev/null
    ```
 
 5. Commit the Homelab Alerts id as `telegram_chat_id` in SecretRotator's
@@ -191,12 +196,12 @@ srviac 'secret-rotator audit'
    telegram_chat_id: <the group's id>
    ```
 
-**Hand back:** the `kv put` answer, the chat list, and the two builds the push starts.
+**Hand back:** the script's output, the chat id, and the two builds the push starts.
 
 **Reading.**
 
-- The `kv put` answers with `version 1`.
-- The chat list holds `Homelab Alerts` with a negative id.
+- The script names the new bot, says `it is in the group Alerts`, and stores `version 1`.
+- The chat id is negative.
 - `IaC/SecretRotator` passes its lint and tests, resets `prd` to the push, and starts
   `IaC/IaC Docker Image`, which is green. Until that image is built, a run has no chat id and posts
   nothing to Telegram.
@@ -206,47 +211,38 @@ srviac 'secret-rotator audit'
 
 ## 5 — The Jenkins and YouTrack tokens, and the tag
 
-**Jenkins.** The rotator calls Jenkins as the admin account. Logged in to Jenkins as admin, add an
-API token on the account's Security page, named `secret-rotator`. Store it with the account's user
-id:
+**Jenkins.** The rotator calls Jenkins as the account `admin`, the one behind the emergency login
+([`cold-boot.md`](cold-boot.md)), and not as the operator's own account. Logged in as `admin`, add
+an API token at `https://jenkins.webathome.org/user/admin/security/`, named `secret-rotator`, with
+the expiration **No Expiration**: the form proposes 30 days. Store it with the account's user id:
 
 ```sh
-read -rs tok && printf %s "$tok" | bao kv put -mount=kv rotator/jenkins user=<admin-user-id> token=-; unset tok
-bao kv get -mount=kv -format=json rotator/jenkins </dev/null \
-  | jq -r '.data.data | "user = \"\(.user):\(.token)\""' \
-  | curl -sS -K - https://jenkins.webathome.org/whoAmI/api/json | jq -r '.name, .authenticated'
+cd /work/Ansible && scripts/rotator-token.py jenkins
 ```
 
-**YouTrack.** The standing card is written as Jeeves. Make a permanent token for Jeeves, with the
-YouTrack scope, on Jeeves's Account Security page. Name it `secret-rotator`, or any name none of
-Jeeves's other tokens has: the `youtrack-token` kind ([§ Wave 2](#wave-2)) finds the token a leaf
-holds by its name. Store it:
+**YouTrack.** The standing card is written as Jeeves. The operator's administrator account makes
+Jeeves's permanent token: Administration → Access Management → Users → Jeeves → Account Security →
+New token, with the service YouTrack alone. Name it `secret-rotator`, or any name none of Jeeves's
+other tokens has. Store it:
 
 ```sh
-read -rs tok && printf %s "$tok" | bao kv put -mount=kv rotator/youtrack token=-; unset tok
+cd /work/Ansible && scripts/rotator-token.py youtrack-jeeves
 ```
 
-Then share the `Rotator Standing Card` tag with Jeeves, in the tag's settings in YouTrack, so that
-Jeeves sees it and can add it to an issue. The run finds the open card, and tags a new one, only
-through tags its token sees. The tag marks that one card and no other: a run takes the oldest open
-ANS card carrying it as the standing card and rewrites its description. Check what the token sees:
-
-```sh
-yt() { bao kv get -mount=kv -field=token rotator/youtrack </dev/null | sed 's/^/Authorization: Bearer /' | curl -sS -H @- "https://issues.webathome.org/api/$1"; }
-yt 'users/me?fields=login' | jq -r .login
-yt 'tags?fields=name&$top=500' | jq -r '.[].name' | grep -x 'Rotator Standing Card'
-yt 'admin/projects?fields=shortName&$top=500' | jq -r '.[].shortName' | grep -x ANS
-```
+The run finds the open card, and tags a new one, only through tags its token sees. The tag
+`Rotator Standing Card` is shared with all users, so Jeeves sees it. The tag marks that one card and
+no other: a run takes the oldest open ANS card carrying it as the standing card and rewrites its
+description.
 
 **Hand back:** the full output.
 
 **Reading.**
 
-- Each `kv put` answers with `version 1`.
-- Jenkins reads the admin's user id, then `true`.
-- YouTrack reads Jeeves's login, then `Rotator Standing Card`, then `ANS`. A missing tag line means
-  the tag is not shared with Jeeves yet. With it missing, every run fails with
-  `YouTrack shows its token no tag Rotator Standing Card`.
+- Each run stores `version 1` and ends on `DONE`.
+- Jenkins reads `logged in as admin`, then that the token `does not expire`.
+- YouTrack reads `a token of jeeves`, then `it sees the project ANS and the tag Rotator Standing
+  Card`. A missing tag means it is no longer shared with Jeeves. With it missing, every run fails
+  with `YouTrack shows its token no tag Rotator Standing Card`.
 
 ## 6 — The annotations, and the stamps of the new leaves
 
@@ -757,12 +753,11 @@ Administration. Name it `secret-rotator-hub`, or any name none of the account's 
 the kind rotates this token too, and finds it by its name. Store it:
 
 ```sh
-read -rs tok && printf %s "$tok" | bao kv put -mount=kv rotator/youtrack-token/credentials token=-; unset tok
-bao kv get -mount=kv -field=token rotator/youtrack-token/credentials </dev/null | sed 's/^/Authorization: Bearer /' \
-  | curl -sS -H @- 'https://issues.webathome.org/hub/api/rest/users/me?fields=login' | jq -r .login
+cd /work/Ansible && scripts/rotator-token.py youtrack-admin
 ```
 
-**Reading:** `version 1`, then the admin account's login.
+**Reading:** `a token of pvginkel`, then `it may list the tokens of every account`, `version 1` and
+`DONE`.
 
 **GitHub's token.** The `github.webhook` step sets the hook's secret, pings the hook and redelivers
 its deliveries with the token in `rotator/github`, which nothing else reads. Logged in to GitHub as
@@ -770,7 +765,7 @@ pvginkel, generate one under Settings → Developer settings → Personal access
 tokens:
 
 - named `secret-rotator`, resource owner `pvginkel`, with an expiration a year out;
-- repository access only `pvginkel/Fieldnotes`;
+- repository access only `pvginkel/Fieldnotes`, which has the hook, and not `FieldnotesApp`;
 - of the repository permissions only Webhooks, read and write. GitHub adds Metadata, read-only, to
   every token.
 
@@ -779,31 +774,32 @@ the hook's config with it. `ghapi` calls GitHub's API with the token, and item 1
 [§ Going live](#going-live) uses it again:
 
 ```sh
-read -rs tok && printf %s "$tok" | bao kv put -mount=kv rotator/github token=-; unset tok
+cd /work/Ansible && scripts/rotator-token.py github-webhooks
 ghapi() { bao kv get -mount=kv -field=token rotator/github </dev/null | sed 's/^/Authorization: Bearer /' \
   | curl -sS -H @- -H 'Accept: application/vnd.github+json' "$@"; }
 ghapi https://api.github.com/repos/pvginkel/Fieldnotes/hooks/682399688/config | jq -r .url
 ```
 
-**Reading:** `version 1`, then `https://fieldnotes-hooks.webathome.org/api/webhook`. `null` means
+**Reading:** `it can read and change the hook on Fieldnotes`, the date the token ends, `version 1`
+and `DONE`, then `https://fieldnotes-hooks.webathome.org/api/webhook`. `null` means
 GitHub refused the token: run the call without `| jq -r .url` and read its `message`.
 
 **The Google grants.** Each `google-sa-key` leaf holds a key of a service account that creates its
-own next key and deletes the key it replaced. Read each account and its project from its key file:
+own next key and deletes the key it replaced. For that, its project needs the Identity and Access
+Management (IAM) API, and the account the role Service Account Key Admin on itself. That role gives
+it `iam.serviceAccountKeys.create`, `.list` and `.delete` on itself, and nothing on any other
+account. In Google's Cloud Shell, https://shell.cloud.google.com, logged in as the projects' owner:
 
 ```sh
-bao kv get -mount=kv -field=key_json eso/prd/calendar-support/prd/google-service-account </dev/null | jq -r '"\(.project_id) \(.client_email)"'
-bao kv get -mount=kv -field=firebase-service-account.json eso/prd/media/prd/mydownloads-firebase </dev/null | jq -r '"\(.project_id) \(.client_email)"'
+for a in calendar-display@calendar-display-437018 firebase-adminsdk-pnf91@org-webathome-mydownloads; do p=${a#*@}; m=$a.iam.gserviceaccount.com; gcloud services enable iam.googleapis.com --project="$p" && gcloud iam service-accounts add-iam-policy-binding "$m" --project="$p" --member="serviceAccount:$m" --role=roles/iam.serviceAccountKeyAdmin --condition=None; done
 ```
 
-**Reading:** two lines, each a project id and an account's email. For each, in the Google Cloud
-console of its project:
+**Reading:** `Updated IAM policy for serviceAccount […]` for each of the two, with
+`roles/iam.serviceAccountKeyAdmin` among the bindings.
 
-1. APIs & Services: enable the Identity and Access Management (IAM) API.
-2. IAM & Admin → Service Accounts → the account → its Permissions tab → Grant access: the account's
-   own email as principal, with the role Service Account Key Admin. That gives the account
-   `iam.serviceAccountKeys.create`, `.list` and `.delete` on itself, and nothing on any other
-   account.
+The same by hand, for each project in the Google Cloud console: APIs & Services, enable the API; IAM
+& Admin → Service Accounts → the account → its Permissions tab → Grant access, with the account's own
+email as principal.
 
 [The checks from srviac](#the-checks-from-srviac) show both grants.
 
@@ -1315,26 +1311,33 @@ to GitHub as pvginkel, generate one under Settings → Developer settings → Pe
 Fine-grained tokens:
 
 - named `secret-rotator-terraform`, resource owner `pvginkel`, with an expiration a year out;
-- repository access only these nine: `pvginkel/ElectronicsInventoryDeploy`, `pvginkel/IotDeploy`,
+- repository access only these twelve: `pvginkel/ElectronicsInventoryDeploy`, `pvginkel/IotDeploy`,
   `pvginkel/HomelabAppsDeploy`, `pvginkel/DnsmasqDeploy`, `pvginkel/FieldnotesDeploy`,
-  `pvginkel/Zigbee2mqttDeploy`, `pvginkel/KerstDinerDeploy`, `pvginkel/PlatformAddOnsDeploy` and
-  `pvginkel/PilotDeploy`, for its dev stage. The markers sit in eight: the first six,
+  `pvginkel/Zigbee2mqttDeploy`, `pvginkel/KerstDinerDeploy`, `pvginkel/PlatformAddOnsDeploy`,
+  `pvginkel/PilotDeploy`, for its dev stage, `pvginkel/RecipeImportDeploy`, `pvginkel/3DHouseDeploy`
+  and `pvginkel/KubeCoderDeploy`. The last three have no marker yet. The markers sit in eight: the
+  first six,
   PlatformAddOnsDeploy, Grafana's, and PilotDeploy. KerstDinerDeploy is on the token for the
   Keycloak client secret its app's Terraform takes over, which has no marker yet (secret-rotation
   R163);
 - of the repository permissions only Contents, read and write. GitHub adds Metadata, read-only, to
   every token.
 
-The leaf's notes say the same, and its plan's first step, when the token is due, says it again.
-Note its expiration date: [wave 4's annotations](#wave-4s-annotations) stamp it. Store it before
+A repository can be added later without a new token: Edit on the token's page, never Regenerate,
+which ends the value. Check after the save that it still reads "Only select repositories".
+
+The leaf's notes name the repositories too, and its plan's first step, when the token is due, says
+them again. Note its expiration date: [wave 4's annotations](#wave-4s-annotations) stamp it. Store
+it before
 them. One stored after them is a new leaf ([`openbao.md`](openbao.md#a-new-leaf)): run the
 annotations again.
 
 ```sh
-read -rs tok && printf %s "$tok" | bao kv put -mount=kv rotator/terraform/credentials token=-; unset tok
+cd /work/Ansible && scripts/rotator-token.py github-deploy
 ```
 
-**Reading:** `version 1`. [Wave 4's check](#wave-4s-check-from-srviac) reads what the token
+**Reading:** `it can write to <Repo>` for each of the twelve, `version 1` and `DONE`.
+[Wave 4's check](#wave-4s-check-from-srviac) reads what the token
 reaches.
 
 ### Wave 4's annotations
@@ -2060,10 +2063,11 @@ before them. One stored after them is a new leaf ([`openbao.md`](openbao.md#a-ne
 annotations again.
 
 ```sh
-read -rs tok && printf %s "$tok" | bao kv put -mount=kv rotator/ssh-key/credentials token=-; unset tok
+cd /work/Ansible && scripts/rotator-token.py github-ansible
 ```
 
-**Reading:** `version 1`. [The checks](#the-ssh-key-checks-from-srviac) read what the token
+**Reading:** `it can write to Ansible`, `version 1` and `DONE`.
+[The checks](#the-ssh-key-checks-from-srviac) read what the token
 reaches.
 
 ### srviac's copy of the key

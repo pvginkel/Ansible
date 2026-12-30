@@ -49,8 +49,10 @@ you gave the line by hand takes the same two edits by hand.
   with `ANSIBLE_VAULT_PASSWORD_FILE` exported
   ([`operator-workstation.md`](operator-workstation.md) §ansible-vault
   passphrase).
-- Keep one shell open from step 1 through step 3: `$d` names the
-  scratch directory that holds the new key.
+- Step 1 is the only step that handles the new key and passphrase in
+  the clear, and can be done days before the others. It leaves both
+  under ansible-vault on the branch `ssh-host-ca-new-key`, where steps
+  2 and 3 take them from.
 
 ### Roboform entries you will replace
 
@@ -59,42 +61,44 @@ you gave the line by hand takes the same two edits by hand.
 | `homelab-ca SSH host CA key (encrypted)` | The new encrypted SSH host CA private key. |
 | `homelab-ca SSH host CA key passphrase` | The new passphrase decrypting it. |
 
+Step 1 saves the new ones beside these, under the same names with
+`(new)` behind them. The old key stays in use until step 3; once step 5
+has checked every host, delete the two old entries and take `(new)` off
+the others.
+
 ## 1. Generate the new key pair and passphrase
 
-On `wrkdev`, in a fresh directory:
+On `wrkdev`:
 
 ```sh
-d=$(mktemp -d) && cd "$d"
-ssh-keygen -t ed25519 -f ssh_host_ca -C homelab-ssh-host-ca
+cd ~/source/Ansible && git pull --ff-only && scripts/new-ssh-host-ca.sh
 ```
 
-At the prompt, enter a new 32+ char passphrase generated in Roboform,
-and save it over `homelab-ca SSH host CA key passphrase`. Keep the
-comment `homelab-ssh-host-ca` exactly as written: it is how
-`scripts/kubecoder-keys.sh` recognises this key's line when this key
-is retired in turn. The command writes `ssh_host_ca` (the encrypted
-private key) and `ssh_host_ca.pub`.
+The script asks for a new 32+ char passphrase, which you generate in
+Roboform, and makes the key. It shows the encrypted key to save in
+Roboform, and reads both back from there until they fit. Then it writes
+the `step_ca` role's three SSH host CA files (the table in
+[`step-ca-bootstrap.md`](step-ca-bootstrap.md) day-zero step 7), the
+key and the passphrase under ansible-vault, and pushes them as the
+branch `ssh-host-ca-new-key`, one commit on top of `main`. It ends on
+`DONE` and the key's fingerprint.
 
-Copy `ssh_host_ca` into Roboform over
-`homelab-ca SSH host CA key (encrypted)`. Then round-trip both
-entries: paste the Roboform copy back, and decrypt it with the
-passphrase from Roboform when `ssh-keygen -y` asks for it:
+The branch changes nothing: step-ca signs with the key its Secrets
+hold, and only step 3's playbook run replaces those. Don't merge it
+before step 3, since any run of `playbooks/step-ca.yml` from a `main`
+that holds the new files switches the key.
 
-```sh
-(umask 077 && cat > rt)    # paste the Roboform copy, Ctrl-D
-ssh-keygen -y -f rt | cut -d' ' -f1,2 | diff -q - <(cut -d' ' -f1,2 ssh_host_ca.pub) && echo OK
-shred -u rt
-```
-
-Go on only after `OK`.
+The script gives the key the comment `homelab-ssh-host-ca`: it is how
+`scripts/kubecoder-keys.sh` recognises this key's line when this key is
+retired in turn.
 
 ## 2. Trust the new key beside the old one
 
 Add the new line to the repo file and push it:
 
 ```sh
-cd ~/source/Ansible
-printf '@cert-authority * %s\n' "$(cat "$d/ssh_host_ca.pub")" >> ansible/files/known_hosts.d/homelab
+cd ~/source/Ansible && git fetch
+printf '@cert-authority * %s\n' "$(git show origin/ssh-host-ca-new-key:ansible/roles/step_ca/files/ssh_host_ca_key.pub)" >> ansible/files/known_hosts.d/homelab
 grep -c '^@cert-authority ' ansible/files/known_hosts.d/homelab    # 2
 git add ansible/files/known_hosts.d/homelab
 git commit -m 'known_hosts: trust the new SSH host CA beside the old one'
@@ -131,18 +135,12 @@ the new line vouches for.
 
 ## 3. Switch step-ca to the new key
 
-Put the new key pair and its passphrase into the role's three SSH host
-CA files (the table in
-[`step-ca-bootstrap.md`](step-ca-bootstrap.md) day-zero step 7), and
-check what the playbook would change:
+Take the role's three SSH host CA files from the branch, and check what
+the playbook would change:
 
 ```sh
 cd ~/source/Ansible/ansible
-cp "$d/ssh_host_ca.pub" roles/step_ca/files/ssh_host_ca_key.pub
-poetry run ansible-vault encrypt --output roles/step_ca/files/ssh_host_ca_key "$d/ssh_host_ca"
-read -rs pw    # paste the new `homelab-ca SSH host CA key passphrase` from Roboform, then Enter
-printf '%s' "$pw" | poetry run ansible-vault encrypt --output roles/step_ca/files/ssh_host_ca_password -
-unset pw
+git checkout origin/ssh-host-ca-new-key -- roles/step_ca/files/ssh_host_ca_key roles/step_ca/files/ssh_host_ca_key.pub roles/step_ca/files/ssh_host_ca_password
 poetry run ansible-playbook playbooks/step-ca.yml --check
 ```
 
@@ -175,14 +173,14 @@ leaves the next run nothing to restart. Restart it by hand with
 `kubectl -n step-ca-prd rollout restart statefulset/step-ca`, then
 check again.
 
-Commit the role's files, then shred the scratch directory. The key now
-lives in Roboform and, vaulted, in the role.
+Commit the role's files, and delete the branch. The key now lives in
+Roboform and, vaulted, in the role.
 
 ```sh
 git add roles/step_ca/files/ssh_host_ca_key roles/step_ca/files/ssh_host_ca_key.pub roles/step_ca/files/ssh_host_ca_password
 git commit -m 'step_ca: switch the SSH host CA to the new key'
 git push
-shred -u "$d"/* && rmdir "$d"
+git push origin --delete ssh-host-ca-new-key
 ```
 
 Until step 6, both lines are trusted. Reverting this commit and

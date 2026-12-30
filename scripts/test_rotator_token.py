@@ -1,0 +1,149 @@
+"""rotator-token.py: a token typed at its prompt reaches OpenBao on stdin alone, and only a good one
+does.
+
+The prompt runs whole against a fake `bao` that keeps leaves in a file and logs every argv it is
+given. The sites are answered in place of `fetch`, as they were seen to answer on 2026-12-30.
+
+Run: python3 -m unittest discover -s scripts
+"""
+
+import base64
+import contextlib
+import importlib.util
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+SCRIPT = Path(__file__).resolve().parent / "rotator-token.py"
+spec = importlib.util.spec_from_file_location("rotator_token", SCRIPT)
+rotator_token = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(rotator_token)
+
+JENKINS = "11" + "0a" * 16
+PAT = "github_pat_" + "A" * 70
+
+FAKE_BAO = f"""#!{sys.executable}
+import json, os, sys
+args, store = sys.argv[1:], os.environ["FAKE_STORE"]
+leaves = json.load(open(store))
+with open(os.environ["FAKE_LOG"], "a") as log:
+    log.write(json.dumps(args) + "\\n")
+plain = [a for a in args[1:] if not a.startswith("-")]
+if plain[:2] == ["metadata", "get"]:
+    versions = leaves.get(plain[2]) or sys.exit("No value found at kv/metadata/" + plain[2])
+    live = {{"destroyed": False, "deletion_time": ""}}
+    seen = {{str(i + 1): live for i in range(len(versions))}}
+    print(json.dumps({{"data": {{"current_version": len(versions), "versions": seen}}}}))
+elif plain[0] in ("put", "patch"):
+    held = leaves.setdefault(plain[1], [])
+    if (plain[0] == "patch") != bool(held):
+        sys.exit("fake bao: a patch of no leaf, or a put over one")
+    new = dict(held[-1]) if held else {{}}
+    for key, value in (pair.split("=", 1) for pair in plain[2:]):
+        new[key] = sys.stdin.read() if value == "-" else value
+    held.append(new)
+    json.dump(leaves, open(store, "w"))
+    print(json.dumps({{"data": {{"version": len(held)}}}}))
+"""
+
+
+class Prompt(unittest.TestCase):
+    def setUp(self):
+        root = tempfile.TemporaryDirectory()
+        self.addCleanup(root.cleanup)
+        self.root = Path(root.name)
+        for name, body in (("bao", FAKE_BAO), ("cexec", '#!/bin/sh\nshift\nexec "$@"\n')):
+            (self.root / name).write_text(body)
+            (self.root / name).chmod(0o755)
+        self.store = self.root / "store"
+        self.log = self.root / "log"
+        self.leaves({})
+
+    def leaves(self, held):
+        self.store.write_text(json.dumps(held))
+        self.log.write_text("")
+
+    def run_with(self, value, name):
+        env = {**os.environ, "PATH": f"{self.root}:{os.environ['PATH']}",
+               "FAKE_STORE": str(self.store), "FAKE_LOG": str(self.log)}
+        return subprocess.run(
+            [sys.executable, str(SCRIPT), "--logged-in", "--no-try", name], input=value + "\n",
+            env=env, capture_output=True, text=True, timeout=60, start_new_session=True,
+        )
+
+    def test_a_new_leaf_is_put_with_its_other_keys(self):
+        got = self.run_with(f"  {JENKINS}\r", "jenkins")
+        self.assertEqual(got.returncode, 0, got.stdout + got.stderr)
+        self.assertEqual(json.loads(self.store.read_text()),
+                         {"rotator/jenkins": [{"user": "admin", "token": JENKINS}]})
+        self.assertIn("kv/rotator/jenkins, version 1", got.stdout)
+        self.assertNotIn(JENKINS, self.log.read_text() + got.stdout + got.stderr)
+
+    def test_a_leaf_that_exists_keeps_its_other_keys(self):
+        self.leaves({"rotator/github": [{"other": "kept", "token": "old"}]})
+        got = self.run_with(PAT, "github-webhooks")
+        self.assertEqual(got.returncode, 0, got.stdout + got.stderr)
+        self.assertEqual(json.loads(self.store.read_text())["rotator/github"][-1],
+                         {"other": "kept", "token": PAT})
+
+    def test_another_kind_of_token_is_not_stored(self):
+        got = self.run_with(JENKINS, "github-deploy")
+        self.assertEqual(got.returncode, 1)
+        self.assertIn("REFUSED: ", got.stdout)
+        self.assertEqual(json.loads(self.store.read_text()), {})
+        self.assertNotIn(JENKINS, got.stdout + got.stderr)
+
+
+class Sites(unittest.TestCase):
+    def attempt(self, name, answer):
+        perm = "perm-amVldmVz." + base64.b64encode(b"46-9").decode() + ".x"
+        with mock.patch.object(rotator_token, "fetch", answer):
+            with contextlib.redirect_stdout(io.StringIO()) as shown:
+                rotator_token.TOKENS[name][3](perm if name.startswith("youtrack") else PAT)
+        return shown.getvalue()
+
+    def github(self, blobs, beyond=404):
+        def answer(url, headers=None, data=None, method=None, page=False):
+            if url.endswith("/user"):
+                return 200, {"login": "pvginkel"}, {}
+            if url.endswith("/git/blobs"):
+                self.assertEqual((data, method), (b"{}", "POST"))
+                return blobs.get(url.split("/")[-3], 422), {}, {}
+            return beyond, {}, {}
+        return answer
+
+    def test_the_deploy_token_writes_to_every_repository(self):
+        shown = self.attempt("github-deploy", self.github({}))
+        self.assertEqual(shown.count("it can write to"), 12)
+
+    def test_a_repository_the_token_lacks_is_named(self):
+        with self.assertRaisesRegex(rotator_token.Owed, "IotDeploy is not among"):
+            self.attempt("github-deploy", self.github({"IotDeploy": 404}))
+
+    def test_a_token_that_reaches_too_much_is_told(self):
+        with self.assertRaisesRegex(rotator_token.Owed, "it reaches DnsmasqDeploy too"):
+            self.attempt("github-ansible", self.github({}, beyond=200))
+
+    def test_the_webhook_token_needs_write(self):
+        def answer(url, headers=None, data=None, method=None, page=False):
+            if url.endswith("/user"):
+                return 200, {"login": "pvginkel"}, {}
+            return (200 if "682399688" in url else 403 if method == "PATCH" else 404), {}, {}
+        with self.assertRaisesRegex(rotator_token.Owed, "read-only"):
+            self.attempt("github-webhooks", answer)
+
+    def test_a_token_of_another_account_is_refused(self):
+        def answer(url, headers=None, data=None, method=None, page=False):
+            return 200, {"login": "pvginkel"}, {}
+        with self.assertRaisesRegex(rotator_token.Refused, "it is pvginkel's"):
+            self.attempt("youtrack-jeeves", answer)
+
+
+if __name__ == "__main__":
+    unittest.main()
