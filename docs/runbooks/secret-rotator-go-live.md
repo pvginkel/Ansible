@@ -365,16 +365,21 @@ stamp iac/rotator-k8s-token token
 stamp rotator/telegram token
 stamp rotator/jenkins token
 stamp rotator/youtrack token
+srviac 'secret-rotator stamp eso/prd/kubecoder/prd/catalog ssh-key-pve --rotated-at 2026-12-30'
 srviac 'secret-rotator audit'
 srviac 'secret-rotator plan iac/rotator-approle'
 ```
+
+`ssh-key-pve`, root's key for the PVE nodes and the router, is no key of steps 1 to 5: it was renewed
+by hand on 2026-12-30. Its date is written out, since the leaf's version moves with each of the
+catalog's other keys. If it was renewed again since, take that day.
 
 **Hand back:** the full output.
 
 **Reading.**
 
-- Five `<leaf>#<key>: rotation stamp <date>, was none` lines. Each date is the day of the step
-  that wrote the leaf.
+- Six `<leaf>#<key>: rotation stamp <date>, was none` lines. Each date is the day of the step
+  that wrote the leaf, and `ssh-key-pve`'s is its own.
 - An `error: no leaf <leaf>` or `error: no key <key> in the current version of <leaf>` line means
   that stamp wrote nothing: the leaf or key is not the one its step wrote.
 - Each stamp then pushes the run state to the Pushgateway (`openbao.md` §5) and says nothing when
