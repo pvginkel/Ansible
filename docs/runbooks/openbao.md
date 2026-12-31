@@ -429,6 +429,22 @@ nothing back. The standing card lists it with the reason, Telegram
 does not, and it is due again the next night;
 `secret-rotator run <leaf>` runs it by hand.
 
+A VM that the rotator started and could not shut down, srvk8sdev or a
+scratch VM of the `ssh-key` plan, stays the rotator's until it is
+down; the rotation itself stands. The rotator tries again when the
+next plan with a step on that VM ends, and after the plans of every
+nightly run, but for a dry run. Until it is down, each night has it on
+the standing card under *VMs left up*, with the day of the first
+failed shutdown and why the last one failed. Telegram says nothing of
+it.
+
+- To take it down sooner, shut it down by hand. The next nightly run
+  finds it stopped and takes it off the card.
+- To use it, shut it down and start it again first. The rotator leaves
+  running a VM that somebody started after its failed shutdown. One
+  only left running goes down at the next nightly run, whoever is
+  using it by then.
+
 Its state is in Prometheus too. At its end, every nightly run,
 `run <leaf>`, `stamp` and `secret-rotator ui` push the run state (each
 key's due day and rotation stamp, each leaf's status) to the
@@ -599,8 +615,20 @@ its entries: it removes every other key, which its dry run lists
 first, and sets `max_versions` 20 on a leaf with a key whose kind is
 neither `manual` nor `none`. `secret-rotator audit`, and every
 nightly run, check the whole mount against the contract; a key
-without its entry is a finding on the standing card. Until the
-go-live's apply
+without its entry is a finding on the standing card. So is an
+`activate` that names a workload the prd cluster does not hold:
+
+```
+<leaf>: rotation_<key>: activate: the prd cluster has no <namespace>/deployment/<name>
+```
+
+No rotation of that key then starts, by night or by hand, nor of the
+primary it is a copy of. A plan in flight can still be finished or
+aborted. So when a Deployment, StatefulSet or DaemonSet is renamed or
+removed, change each `activate` that names it, in the catalog and the
+seed, then run the apply.
+
+Until the go-live's apply
 ([`secret-rotator-go-live.md`](secret-rotator-go-live.md) §6), the
 live leaves still carry the layout
 [`openbao-hygiene-cutover.md`](openbao-hygiene-cutover.md) wrote on

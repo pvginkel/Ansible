@@ -11,8 +11,9 @@
 # over SSH, ansible_key_may_be_off through the guest agent of their PVE
 # node. Where such a VM runs is never read from the inventory: the caller
 # looks it up and passes key_rotation_vm_<host> for each, "<node>/<vmid>",
-# or "absent" for one that does not exist, which is left alone. A VM it
-# is told nothing about fails the run before any host changes.
+# or "absent" for one that does not exist or that the run is to go on
+# without, which is left alone. A VM it is told nothing about fails the
+# run before any host changes.
 #
 # Extra vars, in a 0600 file, never on the command line:
 #   key_rotation_state     present | absent

@@ -43,7 +43,8 @@ due, it is also on the standing card tagged `Rotator Standing Card`, under *Manu
 
 Every `external` key is in the list, whether it is due or not. Done on a key that is not due yet
 also stamps it, so the key next falls due a full interval from today. A stamp that fails shows on
-the box with `Retry` · `Abort` · `Details`, and `Retry` stamps again.
+the box with `Retry` · `Abort` · `Details`. `Retry` stamps again. `Abort` puts back what the stamp
+changed, so the key falls due as it did before.
 
 ## Without the UI
 

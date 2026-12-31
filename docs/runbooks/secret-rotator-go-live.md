@@ -326,14 +326,20 @@ write:
   <leaf>#<key>` line names a key on which the seed and the leaf disagree: fix the seed first. The
   first is a key the apply writes no entry for, which the audit then reports as `missing`; the
   second, a seed key the leaf lacks, which gets no entry.
+- A `takes the leaf's default <kind>: <leaf>#<key>` line names a key without an entry of its own
+  in the seed, which the apply gives its leaf's kind. Seven keys are meant to have it, and every
+  later `annotate` names them again, with `--apply` too: [`openbao.md`](openbao.md#a-new-leaf) lists
+  them. Another key needs its entry in the seed before the apply: with the kind `random`, the
+  nightly run would overwrite its value.
 - One disagreement is wave 1's by design, and asks for no seed fix: on jenkins-mcp's leaf,
   `named in the seed, not held by the leaf: eso/prd/jenkins-mcp/prd/config#token` and `…#user`,
-  and among the leaf's writes `add     rotation_authorization={"kind":"random",…}`. **Do W1 before
+  `takes the leaf's default random: eso/prd/jenkins-mcp/prd/config#authorization`, and among the
+  leaf's writes `add     rotation_authorization={"kind":"random",…}`. **Do W1 before
   the apply**, then run the dry run again. The seed has no entry for the stored header
   `authorization`, so the apply would give it the leaf's kind, `random`, and `random`'s first live
   night would replace the header jenkins-mcp sends to Jenkins. After W1 the leaf reads `add
   rotation_token=…` (kind `jenkins-token`) and `add     rotation_user={"kind":"none"}`, and these
-  three lines are gone.
+  four lines are gone.
 - No `cannot write:` line. With one, the dry run ends `nothing written` and exits 1.
 
 ```sh
@@ -1631,8 +1637,9 @@ for name in ("srvceph1", "srvceph2", "srvceph3", "srvk8sdev"):
 
 **Reading.**
 
-- Four `Guest(name=…, node=…, vmid=…, status=…)` lines: `srvceph1`, `srvceph2` and `srvceph3`,
-  VMs 113, 114 and 115, each `running`; `srvk8sdev`, VM 919 on `pve`, `stopped` while dev is off.
+- Four `Guest(name=…, node=…, vmid=…, status=…, uptime=…)` lines: `srvceph1`, `srvceph2` and
+  `srvceph3`, VMs 113, 114 and 115, each `running`; `srvk8sdev`, VM 919 on `pve`, `stopped` while
+  dev is off. `uptime` is in seconds, `0` for a stopped VM.
   On 2026-10-10 the three Ceph VMs ran on `pve1`, `pve2` and `pve`. Wherever they run now, the
   kinds look the node up at each use.
 - `no PVE node lists the cluster's VMs: on pve it exited 255: …`: the iac container's SSH to the
@@ -1823,7 +1830,7 @@ if guest.status != "running":
 print(guest, pve.find("srvk8sdev").status)'
 ```
 
-**Reading:** `Guest(name='srvk8sdev', node='pve', vmid=919, status='stopped') running`. A
+**Reading:** `Guest(name='srvk8sdev', node='pve', vmid=919, status='stopped', uptime=0) running`. A
 traceback from `qm start 919 on pve`: PVE refuses the start, and every dev plan would fail at its
 `vm.start`. Stop.
 
@@ -1925,10 +1932,11 @@ pve.shutdown(pve.find("srvk8sdev"))
 print(pve.find("srvk8sdev"))'
 ```
 
-**Reading:** within 5 min, `Guest(name='srvk8sdev', node='pve', vmid=919, status='stopped')`. A
-traceback from `qm shutdown 919 on pve`: a dev plan would leave srvk8sdev running after the night,
-its line in the night's console reading `srvk8sdev is not shut down: …`. Read it, then shut dev down
-by hand.
+**Reading:** within 5 min, `Guest(name='srvk8sdev', node='pve', vmid=919, status='stopped',
+uptime=0)`. A traceback from `qm shutdown 919 on pve`: a dev plan would leave srvk8sdev running
+after the night, its line in the night's console reading `srvk8sdev is not shut down: …`. The
+standing card would list it, and every nightly run would try again ([`openbao.md`](openbao.md) §5).
+Read the traceback, then shut dev down by hand.
 
 `exit` leaves the shell.
 
@@ -2042,8 +2050,8 @@ Once the plan ends, the run shuts down again each VM the plan started, whatever 
 
 It ships switched off. The sections below create its GitHub token, converge srviac and seed its
 copy of the key, annotate, and check from srviac what no offline run reached. Item 15 of
-[§ Going live](#going-live) then enables it, once ANS-316 is done, and retires the copies of the key
-outside OpenBao. They run before step 6 or at any point after it.
+[§ Going live](#going-live) then enables it, once every machine has the `pvginkel` account, and
+retires the copies of the key outside OpenBao. They run before step 6 or at any point after it.
 [The annotations](#the-ssh-key-kinds-annotations) come after step 6: they run `secret-rotator` on
 srviac, which needs steps 1 to 3.
 
@@ -2287,7 +2295,7 @@ print(pve.find("srvk8sdev").status)'
 
 **Reading.**
 
-- `srvk8sdev Guest(name='srvk8sdev', node='pve', vmid=919, status='stopped')`, then
+- `srvk8sdev Guest(name='srvk8sdev', node='pve', vmid=919, status='stopped', uptime=0)`, then
   `wrkscratchk8s1 None` and `wrkscratchk8s2 None` while no scratch VM exists, and last `running`.
   The plan leaves a VM that does not exist alone. It starts a scratch VM that exists and is
   stopped, as it starts srvk8sdev.
@@ -2350,18 +2358,20 @@ pve.shutdown(pve.find("srvk8sdev"))
 print(pve.find("srvk8sdev"))'
 ```
 
-**Reading:** within 5 min, `Guest(name='srvk8sdev', node='pve', vmid=919, status='stopped')`. A
-traceback from `qm shutdown 919 on pve`: the night would leave srvk8sdev running, its console line
-reading `srvk8sdev is not shut down: …`. Read it, then shut srvk8sdev down by hand.
+**Reading:** within 5 min, `Guest(name='srvk8sdev', node='pve', vmid=919, status='stopped',
+uptime=0)`. A traceback from `qm shutdown 919 on pve`: the night would leave srvk8sdev running, its
+console line reading `srvk8sdev is not shut down: …`. The standing card would list it, and every
+nightly run would try again ([`openbao.md`](openbao.md) §5). Read the traceback, then shut srvk8sdev
+down by hand.
 
 `exit` leaves the shell.
 
 ### Switching `ssh-key` on
 
-**ANS-316 first.** From the go-live on, a person's way in without OpenBao is the `pvginkel`
-account, its key `ansible/roles/bootstrap/files/pvginkel.pub`: every machine needs it, with the
-key and a working sudo. That is ANS-316, which is done before the commit. Check it from the pod on
-the hosts reached over SSH:
+**The `pvginkel` account first.** From the go-live on, a person's way in without OpenBao is the
+`pvginkel` account, its key `ansible/roles/bootstrap/files/pvginkel.pub`: every machine needs it,
+with the key and a working sudo, before the commit. Check it from the pod on the hosts reached over
+SSH:
 
 ```sh
 cd /work/Ansible/ansible && cexec iac poetry run ansible ansible_key_always_up -b -m shell \
@@ -2372,8 +2382,8 @@ cd /work/Ansible/ansible && cexec iac poetry run ansible ansible_key_always_up -
 
 **Reading:** for each of the 12 hosts, `CHANGED | rc=0` and three lines: groups with `sudo` among
 them; `P`, a password set, which `sudo` asks for; and `1`, the key. `no such user`, `L` or `NP`, or
-a `FAILED` host whose last line is `0`: ANS-316 is not done there. Stop. srvk8sdev and the scratch
-VMs are ANS-316's too, but this check does not reach them.
+a `FAILED` host whose last line is `0`: the account is not ready there. Stop. srvk8sdev and the
+scratch VMs need it too, but this check does not reach them.
 
 **The commit.** Read the plan again as [the annotations](#the-ssh-key-kinds-annotations) give it,
 then commit `ssh-key` into `kinds_enabled`, alone. Its key has no stamp, so the kind's first night
@@ -2483,8 +2493,10 @@ How a plan fails:
 
 - Before its `kv.write`, at the add run or the commit: its Telegram line ends `The run rolls it
   back; the leaf is due again.` The rollback takes the new public half off every host again,
-  logging in with the old key. Nothing else changed. A commit that GitHub refuses with `HTTP 403`
-  is a token without Contents' write.
+  logging in with the old key. Nothing else changed. A host that does not answer does not stop it:
+  its line ends `; skipped <host> (<why>)`, and the new public half may stay on that host. It opens
+  nothing there, since its private half goes with the plan. A commit that GitHub refuses with
+  `HTTP 403` is a token without Contents' write.
 - After it, at srviac's copy, the sync, the rollout or the removal: the rollback puts the old public
   half back where a removal took it off, then puts back srviac's copy, the catalog copy and the
   leaf. From the undo of the `kv.write` on, the rotator logs in with the old key again. It commits the old `ansible.pub` back, `revert "rotate the ansible user's SSH
@@ -2492,10 +2504,10 @@ How a plan fails:
   off every host. Last it runs again those of the sync and the rollout that ran: a rollout run again
   restarts every prd KubeCoder environment a second time. `/var/lib/iac/ansible-ssh-key/id_ed25519_ansible cannot be written` is a build
   whose `iac` container lacks srviac's directory: the agent still runs the old shim.
-- A host that goes down during the plan stops its rollback part-way, with a Telegram message: the
-  add run's undo cannot reach it. Once the host is back, run the plan by hand. It restarts the
-  controller, and with it the environment you work from, so run it in a tmux session on srviac,
-  which outlives yours:
+- From the `kv.write` on, a host that does not answer stops the rollback part-way, with a Telegram
+  message: a version of the leaf keeps the new private half, so its public half has to come off that
+  host too. Once the host is back, run the plan by hand. It restarts the controller, and with it the
+  environment you work from, so run it in a tmux session on srviac, which outlives yours:
 
   ```sh
   ssh -t ansible@srviac 'tmux new-session -s rotate "sudo iac -c \"secret-rotator run iac/ansible-ssh-key\"; read x"'
@@ -3039,9 +3051,9 @@ takes effect once its build (`IaC/SecretRotator`), green at its lint and tests, 
     `cephx`'s first night comes its second, hand-run prd rotation, once a node update round has
     rebooted the nodes.
 15. **`ssh-key`**, once [§ The `ssh-key` kind](#the-ssh-key-kind)'s token, srviac's copy of the
-    key, annotations and checks are done, and ANS-316 is. It goes in alone, in one commit, as
-    [Switching `ssh-key` on](#switching-ssh-key-on) gives. That section then retires the copies of
-    the key outside OpenBao, and reads the first night.
+    key, annotations and checks are done, and every machine has the `pvginkel` account. It goes in
+    alone, in one commit, as [Switching `ssh-key` on](#switching-ssh-key-on) gives. That section then
+    retires the copies of the key outside OpenBao, and reads the first night.
 
 **The stops.** The immediate stop is disabling the job. `enable` in place of `disable` reverses it:
 
