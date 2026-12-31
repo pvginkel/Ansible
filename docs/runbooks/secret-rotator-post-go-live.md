@@ -254,6 +254,7 @@ These entries stand at `interval: never`, and each one's note in SecretRotator's
 | `eso/prd/pilot/prd/sync` | `random` | production's Pilot, production's KubeCoder controller | 14 d |
 | `eso/prd/pilot/projects-token` | `random` | production's Pilot, Pilot dev, both KubeCoder controllers | 14 d |
 | `eso/prd/pilot/prd/kubecoder` | `kubecoder-client` | production's Pilot | 365 d |
+| `eso/prd/pilot/prd/vapid` | `external` | production's Pilot | 365 d, by hand |
 | `eso/prd/kubecoder/prd/catalog#pilot-prd-db-readonly-password` | `external` | nothing | yearly |
 | `eso/prd/pilot/dev/sync` | `random` | Pilot dev, dev's KubeCoder controller | 14 d |
 | `eso/prd/pilot/dev/kubecoder` | `external` | Pilot dev | stays by hand |
@@ -312,8 +313,7 @@ A key at `never` has no stamp, so with an interval it would be due at once, and 
 restart production's Pilot four times. Stamp the four so that they fall due on four nights, in the
 order of the table, then give them their interval on the same day.
 
-`eso/prd/pilot/projects-token` restarts Pilot dev too, every 14 days at 05:30 UTC, which its note
-does not say. Give it its interval only once step 4 has set a quiet time for Pilot dev, or the
+`eso/prd/pilot/projects-token` restarts Pilot dev too, every 14 days at 05:30 UTC. Give it its interval only once step 4 has set a quiet time for Pilot dev, or the
 operator has agreed to that restart. Without either, leave it out of this step.
 
 **a. The seed.** For each of the four: in SecretRotator's `seed.yaml`, the interval of the table,
@@ -321,6 +321,9 @@ and the `On hold:` note away; in `tests/test_seed.py`, the entry out of `ON_HOLD
 `secret-rotation/catalog.md`, the same in its row. `kc project test` in SecretRotator is green. Push
 both. The build resets `prd` and rebuilds the `iac` image, as at every switch ([Going
 live](secret-rotator-go-live.md#going-live)).
+
+`eso/prd/pilot/prd/vapid#private_key` goes back to 365 d in the same commit. It is `external`, so no
+night rotates it: stamped with the day its value was written, it asks for a new key a year after.
 
 **b. The stamps,** on the day the image is there, with `first` the coming night:
 
@@ -332,13 +335,15 @@ secret-rotator stamp eso/prd/youtrack/prd/webhook-token token --rotated-at $(dat
 secret-rotator stamp eso/prd/pilot/prd/sync token --rotated-at $(date -d "$first -13 days" +%F)
 secret-rotator stamp eso/prd/pilot/projects-token token --rotated-at $(date -d "$first -12 days" +%F)
 secret-rotator stamp eso/prd/pilot/prd/kubecoder token --rotated-at $(date -d "$first -362 days" +%F)
-secret-rotator annotate
 EOF
+stamp eso/prd/pilot/prd/vapid private_key
+srviac 'secret-rotator annotate'
 ```
 
-**Reading:** four `<leaf>#token: rotation stamp <date>, was none` lines. Then `annotate` lists
-`  change  rotation_token=…  (was …)` on those four leaves, and nothing on another leaf. A line on
-another leaf: stop and read it, since the apply would write it too.
+**Reading:** four `<leaf>#token: rotation stamp <date>, was none` lines, and one of
+`eso/prd/pilot/prd/vapid#private_key`. Then `annotate` lists `  change  rotation_<key>=…  (was …)` on
+those five leaves, and nothing on another leaf. A line on another leaf: stop and read it, since the
+apply would write it too.
 
 **c. The entries:**
 
@@ -351,7 +356,7 @@ for l in eso/prd/youtrack/prd/webhook-token eso/prd/pilot/prd/sync eso/prd/pilot
 EOF
 ```
 
-**Reading:** four `patched <leaf>` lines, then `random plan of token · due <date>` three times and
+**Reading:** five `patched <leaf>` lines, then `random plan of token · due <date>` three times and
 `kubecoder-client plan of token · due <date>`, on `first` and the three nights after it.
 
 **d. Each morning,** read the night as [Going live](secret-rotator-go-live.md#going-live) gives it,

@@ -1236,54 +1236,61 @@ sets the same token on the job. Slice 047.
 
 **Ends:** the job's old trigger token.
 
-**This kind doesn't go on until SecretRotator is mended.** Its first step reads the job's token from
-`config.xml` and compares it with the URL's. Jenkins gives that token encrypted, seen on 2026-12-31
-with Jenkins 2.568.3, so the two never match, and the plan stops with `Jenkins job AaC/IoTSupport
-holds another remote-trigger token than the one eso/prd/iot/prd/architecture-pipeline#trigger_url
-carries: the URL does not trigger that job`. Nothing is written by then. The mend also has to find
-another way to read back the token it sets.
+Jenkins gives the job's token encrypted, so the plan never reads it. It asks Jenkins with the token
+itself, at the job's `/buildWithParameters`: `403` to a token that isn't the job's, `400`, not
+parameterized, to the one that is. No build starts either way, as long as the job has no parameters.
 
 ### Plan and check
 
-It calls Jenkins with the token of `rotator/jenkins`, so nothing is created.
+It asks as the plan does, with the token of the leaf and with a wrong one, each in the request's
+body. Nothing is created and no build starts:
 
 ```sh
 cd /work/Ansible && . scripts/rotator-agent.sh
-job=$(jcurl /job/AaC/job/IoTSupport/config.xml | sed -n 's:.*<authToken>\(.*\)</authToken>.*:\1:p')
-url=$(bao kv get -mount=kv -field=trigger_url eso/prd/iot/prd/architecture-pipeline </dev/null \
-  | python3 -c 'import sys, urllib.parse as u; print(u.parse_qs(u.urlsplit(sys.stdin.read().strip()).query)["token"][0])')
-case $job in '') echo 'no token' ;; '{'*) echo encrypted ;; "$url") echo same ;; *) echo differs ;; esac; unset job url
+job=/job/AaC/job/IoTSupport
+jcurl $job/config.xml | grep -oE '<authToken>.|ParametersDefinitionProperty' | sort -u
+ask() { curl -gsS -K <(printf 'user = "%s:%s"\n' "$JENKINS_USER" "$JENKINS_TOKEN") --data-urlencode token@- \
+  -o /dev/null -w "$1: %{http_code}\n" "$JENKINS_URL$job/buildWithParameters"; }
+bao kv get -mount=kv -field=trigger_url eso/prd/iot/prd/architecture-pipeline </dev/null \
+  | python3 -c 'import sys, urllib.parse as u; print(u.parse_qs(u.urlsplit(sys.stdin.read().strip()).query)["token"][0], end="")' | ask 'the token of the leaf'
+printf wrong | ask 'a wrong token'
 srviac 'secret-rotator plan eso/prd/iot/prd/architecture-pipeline'
 ```
 
 **Reading.**
 
-- `encrypted`: the state above. Whether IoTSupport's URL starts the job today can't be read this
-  way.
-- `same`: Jenkins gives the token in plain text again, and it is the URL's.
-- `differs` or `no token`: the job doesn't take what IoTSupport sends, so its trigger fails today.
-  Bring the two into line before the kind goes on.
+- `<authToken>{` alone: the job has a token, and no parameters. Without that line `Trigger builds
+  remotely` is off. With `ParametersDefinitionProperty` the plan stops before it asks, and the
+  question of this block has started a build.
+- `the token of the leaf: 400` and `a wrong token: 403`: the job takes the token of the leaf, and
+  Jenkins tells it from another. Seen on 2026-12-31 with Jenkins 2.568.3.
+- `the token of the leaf: 403`: the job takes another one. Bring the two into line before the kind
+  goes on.
+- `a wrong token: 400`: Jenkins no longer refuses a wrong token, so the plan can't tell and stops.
 - The plan: silent `jenkins_job_token.generate`, `kv.write`, the `eso.sync` of
   `iot-prd/iot-architecture-pipeline`, the `k8s.rollout` of `iot-prd/deployment/iotsupport`, then
   `jenkins_job_token.set` and `kv.stamp`.
 
-**Settles:** this kind's part of slice 047's V18. The plan can be read before the mend.
+That the job takes the token doesn't say that IoTSupport's own request gets through. On 2026-12-31 it
+didn't: it is a POST without a login, and Jenkins refuses that before it looks at the token, `403 No
+valid crumb was included in the request`.
+
+**Settles:** this kind's part of slice 047's V18.
 
 ### First night
 
 It rotates the one key and restarts IoTSupport. From that restart until `jenkins_job_token.set`, the
 job doesn't take the new URL: a device or model that changes in between starts no architecture
 build. The console's plan ends in `rotated`, with `✓ set the remote-trigger token of Jenkins job
-AaC/IoTSupport from eso/prd/iot/prd/architecture-pipeline#trigger_url · set; the re-read of the job
-holds it`.
+AaC/IoTSupport from eso/prd/iot/prd/architecture-pipeline#trigger_url · set; the job takes it`.
 
 **Settles:** this kind's part of slice 047's V19.
 
 ### When it fails
 
 A rollback puts the old URL back, restarts IoTSupport, and sets the old token on the job again.
-After a failed rollback the two can differ, and IoTSupport's trigger fails without a word: the check
-above, or the job's `Trigger builds remotely` field in Jenkins, tells.
+After a failed rollback the two can differ, and the job takes another token than IoTSupport sends: the
+check above tells.
 
 ## `grafana-admin`
 
@@ -1345,10 +1352,6 @@ the administrator whose token is in `rotator/youtrack-token/credentials`. Slice 
 
 **Ends:** the token the leaf held, at its first rotation a hand-made one.
 
-**This kind doesn't go on until SecretRotator is mended.** A real token starts with `perm-` and
-carries its id in Hub, not its name, so the kind finds none of its tokens; the mend also changes the
-Hub check below.
-
 ### Plan and check
 
 ```sh
@@ -1375,9 +1378,9 @@ syncs and rollouts below, the silent `youtrack_token.prove`, `youtrack_token.rev
   neither.
 
 **The Hub check,** from srviac. For each leaf: whose token it holds, asked with the token itself as
-the kind does, the name its value carries, and how many of the owner's tokens Hub lists by that
-name. A leaf's first plan finds its token by that name, and stops before it mints unless exactly one
-of the owner's tokens has it:
+the kind does, the id its value carries, and the name Hub lists that id by. A token reads
+`perm-<login>.<id>.<secret>`, the first two parts in base64. A leaf's plan finds its token by that
+id, and stops before it mints when none of the owner's tokens has it:
 
 ```sh
 cd /work/Ansible && . scripts/rotator-agent.sh
@@ -1389,18 +1392,18 @@ for p in ["eso/prd/fieldnotes/prd/youtrack-token#token", "eso/prd/youtrack/prd/m
           "rotator/youtrack-token/credentials#token"]:
     owner, carried = hub.owner(val(p), None), hub.carried(val(p))
     if carried is None:
-        print(f"{p}: {owner.login}: not of the form perm:<login>.<name>.<secret>")
+        print(f"{p}: {owner.login}: not of the form perm-<login>.<id>.<secret>")
         continue
-    n = sum(t.name == carried[1] for t in hub.tokens(admin, owner.id))
-    print(f"{p}: {owner.login}, carrying {carried[0]}, token named {carried[1]}: {n} of that name")'
+    named = [t.name for t in hub.tokens(admin, owner.id) if t.id == carried[1]]
+    print(f"{p}: {owner.login}, carrying {carried[0]}, token {carried[1]}, named {named}")'
 ```
 
 **Reading.**
 
-- Seven lines, `<leaf>#<key>: <owner>, carrying <owner>, token named <name>: 1 of that name`. A line
-  with another count, another login carried, or `not of the form`, is a leaf whose first plan would
-  stop before it mints: stop and read it.
-- No two lines name the same owner and token name. Two leaves holding one token: the first one's
+- Seven lines, `<leaf>#<key>: <owner>, carrying <owner>, token <id>, named ['<name>']`, as on
+  2026-12-31. A line with `named []`, another login carried, or `not of the form`, is a leaf whose
+  plan would stop before it mints: stop and read it.
+- No two lines name the same token id. Two leaves holding one token: the first one's
   plan would revoke the token the other's consumers still use. Stop, and give one of them its own,
   as [the pre-go-live
   runbook](secret-rotator-pre-go-live.md#2-a-token-of-its-own-for-each-secret-that-shares-one) does.
@@ -1447,8 +1450,8 @@ client takes the new token at the plan's `kv.write`.
 - A mint that Hub refuses, or whose answer carries no token, fails the plan before its `kv.write`,
   and the run rolls it back.
 - A mint that fails with a transport error may have left a token named `<leaf>#<key>` that no leaf
-  holds. Look on the owner's Account Security page for one created that night, and revoke it. Else a
-  later plan of that leaf stops on two tokens of that name.
+  holds. Look on the owner's Account Security page for one created that night, and revoke it. No later
+  plan does: each finds the leaf's token by its id.
 - After the revoke nothing is rolled back: the old token is gone, and the leaf holds the new one.
 
 ## `github-webhook-secret`

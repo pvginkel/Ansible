@@ -885,8 +885,6 @@ One kind goes on per commit and per night, each after a clean night, by design r
   https://pilot.ginbov.nl/projects/secret-rotation/project/blocks/D4.
 - **`terraform` waits** for the slice that teaches the rotator a stage which reaches production only by a
   promotion. While it isn't done, the Ceph kinds go on before it.
-- **`jenkins-job-token` and `youtrack-token` wait** for a mend in SecretRotator. Their sections say what
-  is wrong.
 - **A kind that can't go on yet** is passed over, and the next one takes the night. Within a group the
   order is free.
 - `kinds_enabled` gates the nightly run alone. `secret-rotator run <leaf>` and the UI run a kind's plan
