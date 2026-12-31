@@ -104,7 +104,8 @@ container, with the `ha` CLI and `/config`, not the host OS. Read Home Assistant
 history through the `homeassistant` MCP (`ha_get_state`, `ha_get_history`) instead: the add-on's
 token gets a 401 from Core's API. This repo's `.mcp.json` and `.claude/settings.json` register it
 as the HomeAssistant repo does, with the `HOMEASSISTANT_MCP_TOKEN` every environment carries, so a
-session started in `/work/Ansible` has it and one started in a sibling folder does not.
+session started in `/work/Ansible` has it and one started in a sibling folder does not. That token is
+the MCP server's bearer and no login of Home Assistant; without it the server answers 401.
 
 Read-only Ansible is fine when it is clearly read-only: `ansible -m setup`, or
 `ansible-playbook --check --diff` against a host where the role itself has no side effects. When in
