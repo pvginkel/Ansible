@@ -42,7 +42,9 @@ The IaC-agent escape hatch is [`iac-cold-boot.md`](iac-cold-boot.md).
   `inventories/prd/group_vars/openbao.yml`.
 - **Root token**: retired. Mint a fresh one from the
   Shamir recovery keys with `bao operator generate-root` when an
-  admin path outside the `openbao-admin` AppRole is needed.
+  admin path outside the `openbao-admin` AppRole is needed. A node
+  refuses that command until its config allows it: §3 step 5 has the
+  way.
 - **Convergence playbook**: `playbooks/site-openbao.yml` — runs
   bootstrap → baseline → managed_filesystems → openbao →
   ssh_host_cert against the `openbao` group.
@@ -168,11 +170,13 @@ and the latest backup's Raft snapshot is restored into it.
    cd ansible && poetry run ansible-playbook playbooks/site-openbao.yml
    ```
 
-   Capture the fresh root token from the init output — it authorises
-   the restore in the next step:
+   Take the fresh root token from the init output into a variable,
+   without showing it — it authorises the restore in the next step.
+   Don't run the `cat` of that file that the playbook's message
+   proposes: it prints the token.
 
    ```bash
-   ssh srvvault1 sudo cat /dev/shm/openbao-init.json
+   root=$(ssh srvvault1 sudo cat /dev/shm/openbao-init.json | jq -r .root_token)
    ```
 
    This converge leaves the backup pipeline unconfigured. The empty
@@ -184,8 +188,9 @@ and the latest backup's Raft snapshot is restored into it.
 4. **Restore the snapshot.** Copy `raft.snap` to `srvvault1`, then:
 
    ```bash
-   BAO_ADDR=https://srvvault1.home:8200 BAO_TOKEN=<fresh root token> \
+   BAO_ADDR=https://srvvault1.home:8200 BAO_TOKEN=$root \
        bao operator raft snapshot restore raft.snap
+   unset root
    ```
 
    The restore replaces cluster state with the snapshot's. The fresh
@@ -223,13 +228,49 @@ and the latest backup's Raft snapshot is restored into it.
    means the snapshot predates the admin's last rotation. The
    `openbao` role then skips every auth task without failing, so the
    playbook runs below would deliver nothing. Mint a root token from
-   the Shamir recovery keys in Roboform, 3 of 5:
+   the Shamir recovery keys in Roboform, 3 of 5.
+
+   OpenBao refuses `bao operator generate-root` by default since
+   2.5.3 (`disable_unauthed_generate_root_endpoints`), on the VIP and
+   on each node. So one node allows it for the length of this step. It
+   must not be the leader: `standby` has to read `true` here, else
+   take another node, in the blocks below too.
+
+   **Not tried yet on this cluster.** The restore drill tries it first
+   ([`secret-rotator-pre-go-live.md`](secret-rotator-pre-go-live.md),
+   step B2).
 
    ```bash
+   curl -s https://srvvault3.home:8200/v1/sys/health | jq .standby
+   ssh srvvault3 "sudo sed -i '/tls_disable_client_certs/a\  disable_unauthed_generate_root_endpoints = false' /etc/openbao/openbao.hcl && sudo systemctl restart openbao"
+   sleep 15
+   export BAO_ADDR=https://srvvault3.home:8200
+   (umask 077; bao operator generate-root -init -format=json >/dev/shm/genroot.json)
+   jq -c '{started, progress, required}' /dev/shm/genroot.json
+   ```
+
+   `{"started":true,"progress":0,"required":3}` is right.
+   `unsupported operation` means the line is not in the file, or the
+   node has not restarted. Then type one recovery key at each of the
+   three prompts; the last line must have `"complete":true`:
+
+   ```bash
+   for i in 1 2 3; do read -rsp "recovery key $i: " s; echo
+     (umask 077; printf %s "$s" | bao operator generate-root -format=json \
+       -nonce="$(jq -r .nonce /dev/shm/genroot.json)" - >/dev/shm/genroot-$i.json)
+     jq -c '{progress, required, complete}' /dev/shm/genroot-$i.json; done; unset s
+   export BAO_TOKEN=$(jq -j .encoded_token /dev/shm/genroot-3.json \
+     | bao operator generate-root -decode=- -otp="$(jq -r .otp /dev/shm/genroot.json)")
+   rm /dev/shm/genroot.json /dev/shm/genroot-*.json
+   ```
+
+   Close the node again. The `curl` must answer `405`:
+
+   ```bash
+   ssh srvvault3 "sudo sed -i '/disable_unauthed_generate_root_endpoints/d' /etc/openbao/openbao.hcl && sudo systemctl restart openbao"
+   sleep 15
+   curl -s -o /dev/null -w '%{http_code}\n' https://srvvault3.home:8200/v1/sys/generate-root/attempt
    export BAO_ADDR=https://secrets
-   bao operator generate-root -init                  # prints the nonce and the OTP
-   bao operator generate-root -nonce=<nonce>         # three times, one recovery key each, at its prompt
-   export BAO_TOKEN=$(bao operator generate-root -decode=<encoded token> -otp=<otp>)
    ```
 
    Drop the admin's, then mint a fresh one straight into the vault
@@ -365,7 +406,8 @@ and the latest backup's Raft snapshot is restored into it.
    bao operator raft list-peers      # three voters
    bao secrets list                  # kv/ present
    bao policy list                   # the seven role policies present
-   bao kv get kv/<a known path>      # a real secret reads back
+   # a real secret reads back: its keys' names, never its values
+   bao kv get -format=json kv/<a known path> | jq -c '.data.data | keys'
    ```
 
    Run one backup on the node `list-peers` shows as leader:

@@ -379,9 +379,9 @@ ssh ansible@srvvault1 'sudo rm /dev/shm/openbao-init.json'; rm -rf /dev/shm/dril
 
 **B10. What is written down:**
 
-- `openbao.md` § Drill log: the date and the times of B5 to B8. §2 gets A4's step, and §3 step 5
-  gets B2's line, without which its root token can't be made. What else proved wrong is corrected
-  there.
+- `openbao.md` § Drill log: the date and the times of B5 to B8. §2 gets A4's step. §3 step 5 has
+  B2's way already, marked "Not tried yet on this cluster": that mark goes, with what B2 showed to
+  be otherwise. What else proved wrong is corrected there.
 - AnsibleSpecs `decisions.md` § OpenBao backup / DR: the bullet "Recovery drill" says that both
   drills were done, and when.
 - SOPs [`restore-drills.md`](../../../SOPs/sops/restore-drills.md): "Last drilled" and "Never
