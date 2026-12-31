@@ -6,10 +6,9 @@ order, one at a time:
 1. [The restore drills](#1-the-restore-drills-of-openbao). From the go-live on, most rotated secrets
    exist in OpenBao alone, so its restore is proven first.
 2. [A token of its own for each secret that shares
-   one](#2-a-token-of-its-own-for-each-secret-that-shares-one). A rotation ends the token it
-   replaces, for every leaf that holds it.
-3. [The missing facts in the notes](#3-the-missing-facts-in-the-notes). The notes are in the seed,
-   so they come before the counts.
+   one](#2-a-token-of-its-own-for-each-secret-that-shares-one). Done: neither pair shares one.
+3. [The missing facts in the notes](#3-the-missing-facts-in-the-notes). Done but for two facts. The
+   notes are in the seed, so they come before the counts.
 4. [The SSH host CA](#4-the-ssh-host-ca).
 5. [The counts and lists, and the seed kept still](#5-the-counts-and-lists-and-the-seed-kept-still).
    The last change to the seed until section 6 of the go-live is done.
@@ -415,215 +414,60 @@ has made its next backup, and the go-live waits for a drill that passes.
 
 ## 2. A token of its own for each secret that shares one
 
-**Waits on** nothing. Two pairs of leaves may hold one hand-made token between them:
+**Done on 2026-12-31: neither pair shares a token, so nothing had to be made.** A rotation ends the
+token it replaces for every leaf that holds it, and still reports success. Two pairs of leaves were
+thought to hold one hand-made token between them. Compared without showing a value, each reads
+`differs`:
 
-| Pair | Gets the new token | Keeps the old one |
+| Pair | One leaf | The other |
 | --- | --- | --- |
-| YouTrack | `eso/prd/youtrack/prd/mcp#youtrack-api-key`, read by youtrack-mcp and intercom | `eso/prd/kubecoder/prd/catalog#youtrack-api-key`, whose change restarts KubeCoder's controller and every environment that holds it |
-| Home Assistant | `jenkins/home-automation-fleet#ha_token`, which the job `AaC/Home Assistant Fleet` reads at each run | `eso/prd/homeassistant-mcp/prd/homeassistant#token`, whose server would have to restart |
+| YouTrack | `eso/prd/youtrack/prd/mcp#youtrack-api-key` | `eso/prd/kubecoder/prd/catalog#youtrack-api-key` |
+| Home Assistant | `jenkins/home-automation-fleet#ha_token` | `eso/prd/homeassistant-mcp/prd/homeassistant#token` |
 
-The first rotation of either leaf ends the token for the other's consumers, and still reports
-success. The old token stays valid in this section.
-
-**The check.** It compares without showing:
-
-```sh
-cd /work/Ansible && . scripts/rotator-agent.sh
-kv() { bao kv get -mount=kv -field="${1#*#}" "${1%#*}" </dev/null; }
-same() { a=$(kv "$1"); b=$(kv "$2"); [ -n "$a" ] && [ -n "$b" ] || { echo "unread"; return; }; [ "$a" = "$b" ] && echo same || echo differs; }
-same 'eso/prd/youtrack/prd/mcp#youtrack-api-key' 'eso/prd/kubecoder/prd/catalog#youtrack-api-key'
-same 'jenkins/home-automation-fleet#ha_token' 'eso/prd/homeassistant-mcp/prd/homeassistant#token'
-unset a b
-```
-
-**Reading:** `same` or `differs` for each pair. `differs`: that pair has nothing to do. `unread`: a
-leaf or a key is not there, stop.
-
-Both systems make tokens through their API, and SecretRotator's own code calls it. The rotator can't
-log in before the go-live, so its checkout runs in this environment, with the values on stdin. Where
-`poetry` says that a module is missing, run `kc project setup root` in `/work/SecretRotator` once.
-
-**YouTrack**, where the pair is the same. The snippet finds the shared token by the id its value
-carries, not by its name, and mints one with the same owner and scope, named
-`eso/prd/youtrack/prd/mcp#youtrack-api-key by hand`. A token of that name from a try that failed
-goes first: while the two leaves are the same, nobody holds it.
-
-```sh
-cd /work/Ansible && . scripts/rotator-agent.sh
-kv() { bao kv get -mount=kv -field="${1#*#}" "${1%#*}" </dev/null; }
-mint='import base64, sys
-from secret_rotator.kinds.youtrack_token import hub
-own, other, admin = sys.stdin.read().split()
-if own != other:
-    raise SystemExit("the two leaves differ: nothing is minted")
-name, me, client = sys.argv[1], hub.owner(own, None), hub.client(admin, None)
-held = base64.b64decode(own.split(".")[1]).decode()
-listed = hub.tokens(client, me.id)
-(shared,) = [t for t in listed if t.id == held]
-for left in listed:
-    if left.name == name:
-        hub.revoke(client, me.id, left.id)
-new, value = hub.mint(client, me.id, name, shared.scope)
-if not value:
-    raise SystemExit(f"Hub made token {new} and answered no value")
-print(f"{me.login}: token {new}, {name}, beside {shared.id}, {shared.name}", file=sys.stderr)
-print(value, end="")'
-leaf=eso/prd/youtrack/prd/mcp key=youtrack-api-key
-new=$({ kv "$leaf#$key"; echo; kv 'eso/prd/kubecoder/prd/catalog#youtrack-api-key'; echo; kv 'rotator/youtrack-token/credentials#token'; } \
-  | (cd /work/SecretRotator && cexec iac poetry run python -c "$mint" "$leaf#$key by hand"))
-[ -n "$new" ] && printf %s "$new" | bao kv patch -mount=kv "$leaf" "$key=-"; unset new
-```
-
-**Reading:** the owner, the new token's id and name, and the shared token's, then the leaf's next
-version. A traceback, or no version: the leaf is unchanged, and the block can run again.
-
-Its consumers take it:
-
-```sh
-cd /work/Ansible && . scripts/rotator-agent.sh
-k -n youtrack-mcp-prd annotate externalsecret youtrack-mcp force-sync="$(date +%s)" --overwrite
-k -n intercom-prd annotate externalsecret intercom-mcp-tokens force-sync="$(date +%s)" --overwrite
-sleep 20
-kv() { bao kv get -mount=kv -field="${1#*#}" "${1%#*}" </dev/null; }
-leaf=$(kv 'eso/prd/youtrack/prd/mcp#youtrack-api-key')
-[ "$leaf" = "$(k -n youtrack-mcp-prd get secret youtrack-mcp -o json | jq -j '.data["youtrack-api-key"] | @base64d')" ] && echo same || echo differs
-[ "Bearer $leaf" = "$(k -n intercom-prd get secret intercom-mcp-tokens -o json | jq -j '.data.youtrack | @base64d')" ] && echo same || echo differs
-unset leaf
-k -n youtrack-mcp-prd rollout restart deployment/youtrack-mcp
-k -n intercom-prd rollout restart deployment/intercom
-k -n youtrack-mcp-prd rollout status deployment/youtrack-mcp --timeout=5m
-k -n intercom-prd rollout status deployment/intercom --timeout=5m
-which='import base64, sys
-from secret_rotator.kinds.youtrack_token import hub
-*held, admin = sys.stdin.read().split()
-for value in held:
-    me, at = hub.owner(value, None), base64.b64decode(value.split(".")[1]).decode()
-    print(me.login, at, *[t.name for t in hub.tokens(hub.client(admin, None), me.id) if t.id == at])'
-{ kv 'eso/prd/youtrack/prd/mcp#youtrack-api-key'; echo; kv 'eso/prd/kubecoder/prd/catalog#youtrack-api-key'; echo; kv 'rotator/youtrack-token/credentials#token'; } \
-  | (cd /work/SecretRotator && cexec iac poetry run python -c "$which")
-```
-
-**Reading.**
-
-- `same` twice, else run the block again: the sync had not ended. Then `successfully rolled out`
-  twice.
-- Two lines, one owner, two ids and two names. YouTrack took both tokens to answer this, so the
-  catalog's still works too.
-- A call of the MCP server `youtrack` answers, `get_issues` for any issue.
-
-**Home Assistant**, where the pair is the same. The shared token mints the new one itself, for ten
-years as the web page does. The rotator replaces it once its kind is on.
-
-```sh
-cd /work/Ansible && . scripts/rotator-agent.sh
-kv() { bao kv get -mount=kv -field="${1#*#}" "${1%#*}" </dev/null; }
-mint='import sys
-from secret_rotator.kinds.home_assistant_token import homeassistant
-own, other = sys.stdin.read().split()
-if own != other:
-    raise SystemExit("the two leaves differ: nothing is minted")
-name = sys.argv[1]
-with homeassistant.connect(own) as ha:
-    (shared,) = [t for t in ha.tokens() if t.current]
-    for left in ha.tokens():
-        if left.name == name and not left.current:
-            ha.delete(left.id)
-    value = ha.mint(name, 3650)
-print(f"minted {name}, beside {shared.name}", file=sys.stderr)
-print(value, end="")'
-leaf=jenkins/home-automation-fleet key=ha_token
-new=$({ kv "$leaf#$key"; echo; kv 'eso/prd/homeassistant-mcp/prd/homeassistant#token'; } \
-  | (cd /work/SecretRotator && cexec iac poetry run python -c "$mint" "$leaf#$key by hand"))
-[ -n "$new" ] && printf %s "$new" | bao kv patch -mount=kv "$leaf" "$key=-"; unset new
-```
-
-**Reading:** `minted … by hand, beside <the shared token's name>`, then the leaf's next version.
-
-```sh
-cd /work/Ansible && . scripts/rotator-agent.sh
-kv() { bao kv get -mount=kv -field="${1#*#}" "${1%#*}" </dev/null; }
-which='import sys
-from secret_rotator.kinds.home_assistant_token import homeassistant
-for value in sys.stdin.read().split():
-    with homeassistant.connect(value) as ha:
-        print(*[t.name for t in ha.tokens() if t.current])'
-{ kv 'jenkins/home-automation-fleet#ha_token'; echo; kv 'eso/prd/homeassistant-mcp/prd/homeassistant#token'; } \
-  | (cd /work/SecretRotator && cexec iac poetry run python -c "$which")
-jcurl '/job/AaC/job/Home%20Assistant%20Fleet/build' -X POST -o /dev/null; sleep 120
-jcurl '/job/AaC/job/Home%20Assistant%20Fleet/lastBuild/api/json?tree=number,building,result,timestamp'
-```
-
-**Reading:** two different names, so both tokens log in. The build is new and ends `SUCCESS`. A call
-of the MCP server `homeassistant` answers.
-
-Nothing is stamped here. The checks of both kinds in
-[`secret-rotator-kinds.md`](secret-rotator-kinds.md) read both pairs again before the kinds go on.
+The checks of both kinds in [`secret-rotator-kinds.md`](secret-rotator-kinds.md) read them again
+before the kinds go on. Should one of them find a token that two leaves hold, the blocks that make a
+leaf its own are in [this section as it stood
+before](https://github.com/pvginkel/Ansible/blob/d1def94/docs/runbooks/secret-rotator-pre-go-live.md#2-a-token-of-its-own-for-each-secret-that-shares-one).
 
 ## 3. The missing facts in the notes
 
-**Waits on** nothing, and comes before section 5. When a `manual` key falls due, its prompt shows
-the standard steps of its type and the key's note. The keys below lack a fact that the steps ask
-for. The list is entry A2 of slice 054's close-out, held against the seed of 2026-12-31. Two of its
-keys are gone since: the header of jenkins-mcp and the retired Jenkins bot's token. The last two
-rows are newer keys with the same gap.
+**Done on 2026-12-31, but for two facts that only the operator can look up:** the names of four
+OpenAI projects, and the Mouser account. The go-live doesn't wait on them: until they are filled in,
+the key's note or its catalog row says where the fact is found.
 
-| Key | The fact | Where it is found |
+When a `manual` key falls due, its prompt shows the standard steps of its type and the key's note.
+These keys lacked a fact that the steps ask for. The list is entry A2 of slice 054's close-out, held
+against the seed of 2026-12-31, which added the last three rows. Each token was alive when it was
+asked.
+
+| Key | The fact | What told it |
 | --- | --- | --- |
-| `eso/prd/argocd-hooks/git#token`, `eso/prd/kubecoder/{dev,prd}/github-token#token` | the scopes; the note has "classic" | GitHub's answer, below |
-| `eso/prd/fieldnotes/prd/store-token#token`, `eso/prd/git-sync/prd/github#token`, `iac/tf-backend#github_token` | classic or fine-grained, and the scopes or permissions | GitHub's answer; for a fine-grained one the operator, on its page |
-| `eso/prd/kubecoder/{dev,prd}/bot-token#token`, `eso/prd/newsfilter/prd/telegram#bot-token`, `eso/prd/prometheus/prd/telegram#bot_token`, `eso/prd/telegram-mcp/prd/telegram#bot-token`, `rotator/telegram#token` | the bot's @username | Telegram's `getMe`, below |
-| `eso/prd/{electronics-inventory,intercom,newsfilter}/prd/openai#api_key`, `eso/prd/kubecoder/prd/catalog#openai-api-key`, `jenkins/openai-ci-cd#api_key` | the OpenAI project, and the key's permissions | the operator, on OpenAI's API keys page |
-| `eso/prd/kubecoder/prd/catalog#grafana-api-key` | the service account and its role | Grafana's list, below |
-| `eso/prd/media/prd/gluetun-wg#config` | the TorGuard server, and whether its port is forwarded | the config's `Endpoint`, below; the port the operator, in TorGuard's panel |
-| `eso/prd/media/prd/mydownloads-tvdb#tvdb-api-key` | the account | the operator |
-| `eso/prd/electronics-inventory/prd/mouser#search_api_key` | the account | the operator |
-| `eso/prd/notifications/prd/registrations#kerstdiner-telegram-bot-token` | the bot's @username | Telegram's `getMe` |
-| `eso/prd/recipe-import/prd/openai#api_key` | the OpenAI project, and the key's permissions | the operator |
+| `eso/prd/argocd-hooks/git#token`, `eso/prd/kubecoder/{dev,prd}/github-token#token`, `iac/tf-backend#github_token` | classic, and the scopes | GitHub's header `x-oauth-scopes` |
+| `eso/prd/fieldnotes/prd/store-token#token`, `eso/prd/git-sync/prd/github#token` | fine-grained, the repositories, the permissions, and the expiry | a read of each permission's own route, which GitHub answers with 200 or 403; for a write to Contents, `<repo>.git/info/refs?service=git-receive-pack` |
+| `eso/prd/kubecoder/{dev,prd}/bot-token#token`, `eso/prd/newsfilter/prd/telegram#bot-token`, `eso/prd/prometheus/prd/telegram#bot_token`, `eso/prd/telegram-mcp/prd/telegram#bot-token`, `rotator/telegram#token`, `eso/prd/notifications/prd/registrations#kerstdiner-telegram-bot-token` | the bot's @username | Telegram's `getMe` |
+| `eso/prd/{electronics-inventory,intercom,newsfilter,recipe-import}/prd/openai#api_key`, `eso/prd/kubecoder/prd/catalog#openai-api-key`, `jenkins/openai-ci-cd#api_key` | the project's id, and the permissions, All; **the project's name is open** | OpenAI's header `openai-project`; for the permissions, a read or an empty request of each group of its API |
+| `eso/prd/kubecoder/prd/catalog#grafana-api-key` | the service account and its role | Grafana's `/api/user` and its list of service accounts |
+| `eso/prd/media/prd/gluetun-wg#config` | the TorGuard server and settings; no port is forwarded | the config, and gluetun's firewall, which lets nothing in from the tunnel |
+| `eso/prd/media/prd/mydownloads-tvdb#tvdb-api-key` | the account | TheTVDB's `/v4/user` |
+| `eso/prd/electronics-inventory/prd/mouser#search_api_key` | **the account, open** | the operator, on Mouser's site; its API doesn't name it |
+| `eso/prd/recipe-import/prd/trello#api_key` and `#token`, `eso/prd/trello-mcp/prd/trello#api-key` and `#token` | the Power-Up, and the account that allowed the token | Trello's page `/1/authorize` for the key, `/1/members/me` for the token |
+| `eso/prd/sonos-controller/prd/plex#token` | the account, and the device that holds the token | Plex's `/api/v2/user` and `/api/v2/devices` |
+| `jenkins/grafana-api#token` | the service account | Grafana's `/api/user` |
 
-**What an agent finds.** No line prints a value:
+**Two leaves hold one token, twice,** and their notes say so, because the last step of their type
+ends the old token:
 
-```sh
-cd /work/Ansible && . scripts/rotator-agent.sh
-kv() { bao kv get -mount=kv -field="${1#*#}" "${1%#*}" </dev/null; }
-for l in eso/prd/argocd-hooks/git#token eso/prd/kubecoder/{dev,prd}/github-token#token \
-    eso/prd/fieldnotes/prd/store-token#token eso/prd/git-sync/prd/github#token iac/tf-backend#github_token; do
-  echo "$l: $(kv "$l" | sed 's/^/Authorization: Bearer /' | curl -sS -o /dev/null -D - -H @- https://api.github.com/user \
-    | tr -d '\r' | grep -iE '^(HTTP|x-oauth-scopes|github-authentication-token-expiration)' | paste -sd' ')"; done
-for l in eso/prd/kubecoder/{dev,prd}/bot-token#token eso/prd/newsfilter/prd/telegram#bot-token eso/prd/prometheus/prd/telegram#bot_token \
-    eso/prd/telegram-mcp/prd/telegram#bot-token rotator/telegram#token eso/prd/notifications/prd/registrations#kerstdiner-telegram-bot-token; do
-  echo "$l: $(kv "$l" | sed 's|.*|url = "https://api.telegram.org/bot&/getMe"|' | curl -sS -K - | jq -r '.result.username // .description')"; done
-bao kv get -mount=kv -format=json eso/prd/grafana/prd/admin </dev/null \
-  | jq -r '.data.data | "user = \"\(.["admin-user"]):\(.["admin-password"])\""' \
-  | curl -sS -K - 'http://grafana.home/api/serviceaccounts/search?perpage=100' | jq -r '.serviceAccounts[]? | "\(.id) \(.name) \(.role) tokens=\(.tokens)"'
-kv eso/prd/media/prd/gluetun-wg#config | sed -n 's/^ *Endpoint *= *//p'
-```
+- `eso/prd/argocd-hooks/git` and `eso/prd/argocd/prd/git`: the old one goes once both are renewed.
+- `jenkins/grafana-api` and KubeCoder's catalog's `grafana-api-key`: Jenkins was meant to have a
+  service account of its own, and gets it when its key is renewed.
 
-**Reading.**
-
-- GitHub: `HTTP/2 200` and `x-oauth-scopes: <scopes>` for a classic token. Without that header the
-  token is fine-grained, and no API tells its permissions. `401`: the token is dead, stop and say
-  so.
-- Telegram: a username for each bot.
-- Grafana: the service accounts with their roles. Jenkins' own is the other one, which
-  `jenkins/grafana-api`'s note describes. No line means that Grafana refuses the leaf's password:
-  the operator then reads the account under Administration → Service accounts.
-- TorGuard: a host or address and a port.
-
-**The operator's:** the facts of the rows above that name them, asked in one question. They look
-them up on the vendors' pages and report the names and permissions, never a token.
-
-**Where a fact goes.** Ask how public SecretRotator is:
-
-```sh
-gh repo view pvginkel/SecretRotator --json visibility --jq .visibility
-```
+**Where a fact goes.**
 
 - Each fact goes into the key's row of AnsibleSpecs `secret-rotation/catalog.md`, which is private.
-- Scopes, permissions, project names and Grafana's service account go into the key's `notes` in
-  SecretRotator's `src/secret_rotator/seed.yaml` too.
-- The account names, the bots' usernames and the TorGuard server go into the seed only if the answer
-  is `PRIVATE`. On 2026-12-31 it was `PUBLIC`. The note then says that AnsibleSpecs
-  `secret-rotation/catalog.md` names it.
+- Scopes, permissions, project names, a Trello key's Power-Up and Grafana's service account go into
+  the key's `notes` in SecretRotator's `src/secret_rotator/seed.yaml` too.
+- SecretRotator is public. So the account names, the bots' usernames and the TorGuard server stay
+  out of the seed, and the note says that AnsibleSpecs `secret-rotation/catalog.md` names them.
 
 An entry holds at most 512 bytes. The tests refuse a longer one:
 

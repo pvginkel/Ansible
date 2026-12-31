@@ -1557,9 +1557,7 @@ Home Assistant's long-lived tokens, homeassistant-mcp's and the one of the Jenki
 `AaC/Home Assistant Fleet`. Every 14 days the token the leaf holds mints its own successor, which
 expires in 90 days, and the successor deletes it. Slice 049.
 
-**Ends:** the token the leaf held, at its first rotation a hand-made one. For homeassistant-mcp's,
-that is also what the KubeCoder environments that started before 2026-12-31 19:13:35 UTC send the MCP
-server as their bearer: one that still runs loses its Home Assistant tools until it restarts.
+**Ends:** the token the leaf held, at its first rotation a hand-made one.
 
 ### Plan and check
 
