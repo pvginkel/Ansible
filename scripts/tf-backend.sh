@@ -15,12 +15,16 @@
 #
 # Credentials: each value is taken from the environment if already set,
 # otherwise read from OpenBao (assumes you're logged in already — run
-# `. scripts/bao-login.sh` first). The state-backend material lives in
-# one leaf, kv/iac/tf-backend, with fields:
+# `. scripts/bao-login.sh` first). They live in one leaf,
+# kv/iac/tf-backend, with fields:
 #   age_secret_key  — age private key (decrypts state)   -> SOPS_AGE_KEY
-#   age_public_key  — age public key   (encrypts state)  -> TF_BACKEND_HTTP_SOPS_AGE_RECIPIENTS
 #   github_token    — PAT to push TerraformState         -> GITHUB_TOKEN
 # GIT_USERNAME is a constant GitHub accepts alongside a PAT.
+#
+# The age public key every state is encrypted to is no secret and is
+# below. Argo CD's hook, KubeCoder's Terraform service and srviac have
+# the same one in their settings: state encrypted to another key is state
+# none of them can decrypt.
 #
 # Stop it with: docker rm -f tf-backend
 set -euo pipefail
@@ -30,6 +34,7 @@ patched=registry:5000/terraform-backend-git:2601
 stock=ghcr.io/plumber-cd/terraform-backend-git:v0.1.11
 mount=kv
 leaf=iac/tf-backend
+recipient=age1k50dsd566nmd9zw9jg57dm3steeue80kaj0dfv607t03h04xcuqsuyz4nv
 
 # need VAR FIELD — echo VAR from the environment, else OpenBao FIELD.
 need() {
@@ -52,9 +57,9 @@ fi
 docker rm -f "$name" >/dev/null 2>&1 || true
 
 export GIT_USERNAME="${GIT_USERNAME:-x-access-token}"
-export GITHUB_TOKEN;                        GITHUB_TOKEN=$(need GITHUB_TOKEN github_token)
-export TF_BACKEND_HTTP_SOPS_AGE_RECIPIENTS; TF_BACKEND_HTTP_SOPS_AGE_RECIPIENTS=$(need TF_BACKEND_HTTP_SOPS_AGE_RECIPIENTS age_public_key)
-export SOPS_AGE_KEY;                        SOPS_AGE_KEY=$(need SOPS_AGE_KEY age_secret_key)
+export TF_BACKEND_HTTP_SOPS_AGE_RECIPIENTS="$recipient"
+export GITHUB_TOKEN; GITHUB_TOKEN=$(need GITHUB_TOKEN github_token)
+export SOPS_AGE_KEY; SOPS_AGE_KEY=$(need SOPS_AGE_KEY age_secret_key)
 
 if docker pull -q "$patched" >/dev/null; then
   image=$patched

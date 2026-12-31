@@ -1,8 +1,10 @@
-"""tf-backend.sh: the patched backend when it can be pulled or is cached, the stock one only otherwise.
+"""tf-backend.sh: the patched backend when it can be pulled or is cached, the stock one only otherwise,
+with the states' public key from the script and its two credentials from OpenBao.
 
-Each test runs the script with a fake `docker` first on PATH that records its calls, and the
-three credentials set in the environment, so it needs no docker daemon, registry or OpenBao. A
-fake `bao` fails the test if the script reaches for OpenBao anyway.
+Each test runs the script with a fake `docker` first on PATH that records its calls and what the
+container is given, so it needs no docker daemon or registry. The two credentials are set in the
+environment, and a fake `bao` fails the script when it reaches for OpenBao anyway. Where a test leaves
+them out, the fake answers for the two alone.
 
 Run: python3 -m unittest discover -s scripts
 """
@@ -31,6 +33,10 @@ import json, os, sys
 args = sys.argv[1:]
 with open(os.environ["FAKE_DOCKER_LOG"], "a") as log:
     log.write(json.dumps(args) + "\\n")
+if args[:1] == ["run"]:
+    given = [args[i + 1] for i, arg in enumerate(args) if arg == "-e" and "=" not in args[i + 1]]
+    with open(os.environ["FAKE_DOCKER_LOG"] + ".given", "w") as log:
+        json.dump({{name: os.environ[name] for name in given}}, log)
 if args[:1] == ["inspect"]:
     running = os.environ.get("FAKE_RUNNING")  # the image the running container came from
     if running:
@@ -49,13 +55,19 @@ if args[:1] == ["run"]:
     print("0123456789ab")
 """
 
-FAKE_BAO = """#!/bin/sh
-echo "bao called: $*" >&2
-exit 99
+# What the fake `bao` holds in kv/iac/tf-backend where a test sets FAKE_LEAF.
+LEAF = {"age_secret_key": "AGE-SECRET-KEY-HELD", "github_token": "token-held"}
+FAKE_BAO = f"""#!{sys.executable}
+import json, os, sys
+for key, value in json.loads(os.environ.get("FAKE_LEAF", "{{}}")).items():
+    if sys.argv[1:] == ["kv", "get", "-mount=kv", "-field=" + key, "iac/tf-backend"]:
+        print(value, end="")
+        sys.exit(0)
+sys.exit(f"bao called: {{sys.argv[1:]}}")
 """
 
 
-class ImageChoice(unittest.TestCase):
+class Backend(unittest.TestCase):
     def setUp(self):
         root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, root)
@@ -70,9 +82,12 @@ class ImageChoice(unittest.TestCase):
             "HOME": str(root),
             "FAKE_DOCKER_LOG": str(self.log),
             "GITHUB_TOKEN": "token",
-            "TF_BACKEND_HTTP_SOPS_AGE_RECIPIENTS": "age1recipient",
             "SOPS_AGE_KEY": "AGE-SECRET-KEY-1",
         }
+
+    def given(self) -> dict[str, str]:
+        """The variables the container got from the script's environment."""
+        return json.loads(Path(f"{self.log}.given").read_text())
 
     def run_script(self, **fake: str) -> subprocess.CompletedProcess:
         result = subprocess.run(
@@ -126,6 +141,19 @@ class ImageChoice(unittest.TestCase):
         self.assertIn(f"Starting the STOCK backend, {STOCK}", result.stderr)
         self.assertIn('"non-fast-forward', result.stderr)
         self.assertIn("loses a push race", result.stderr)
+
+    def test_the_states_public_key_is_the_scripts_own(self):
+        self.run_script(FAKE_PULL="1", TF_BACKEND_HTTP_SOPS_AGE_RECIPIENTS="age1another")
+        self.assertRegex(
+            self.given()["TF_BACKEND_HTTP_SOPS_AGE_RECIPIENTS"], r"^age1[02-9ac-hj-np-z]{58}$"
+        )
+
+    def test_openbao_is_asked_for_the_private_key_and_the_github_token_alone(self):
+        del self.env["GITHUB_TOKEN"], self.env["SOPS_AGE_KEY"]
+        self.run_script(FAKE_PULL="1", FAKE_LEAF=json.dumps(LEAF))
+        given = self.given()
+        self.assertEqual(given["SOPS_AGE_KEY"], LEAF["age_secret_key"])
+        self.assertEqual(given["GITHUB_TOKEN"], LEAF["github_token"])
 
     def test_a_running_backend_is_left_alone(self):
         result = self.run_script(FAKE_RUNNING=PATCHED, FAKE_PULL="1")

@@ -173,6 +173,56 @@ class Sites(unittest.TestCase):
         with self.assertRaisesRegex(rotator_token.Owed, "read-only"):
             self.attempt("github-webhooks", answer)
 
+    def telegram(self, chat='chat_id: -100042', status="member", receiver="telegram-direct"):
+        """What the check of the bot's token shows, with Alertmanager's settings in a checkout beside
+        this one; without a chat there is none."""
+        root = tempfile.TemporaryDirectory()
+        self.addCleanup(root.cleanup)
+        if chat is not None:
+            settings = Path(root.name) / rotator_token.ALERTS
+            settings.parent.mkdir(parents=True)
+            settings.write_text(
+                "alertmanager:\n  config:\n    receivers:\n      - name: other\n"
+                f"      - name: {receiver}\n        telegram_configs:\n          - {chat}\n"
+            )
+        seen = []
+
+        def answer(url, headers=None, data=None, method=None, page=False):
+            seen.append(url.rpartition("/")[2])
+            result = {"getMe": {"username": "a_bot", "id": 7},
+                      "getChat?chat_id=-100042": {"title": "Alerts"}}
+            return 200, {"ok": True, "result": result.get(seen[-1], {"status": status})}, {}
+
+        with mock.patch.object(rotator_token, "REPO", Path(root.name) / "Ansible"):
+            shown = self.attempt("telegram", answer)
+        self.assertEqual(seen, ["getMe", "getChatMember?chat_id=-100042&user_id=7",
+                                "getChat?chat_id=-100042"])
+        return shown
+
+    def test_the_bot_is_looked_for_in_the_group_alertmanager_posts_in(self):
+        shown = self.telegram()
+        self.assertIn("it is in the group Alerts", shown)
+        self.assertNotIn("100042", shown)
+
+    def test_a_bot_outside_the_group_is_told(self):
+        with self.assertRaisesRegex(rotator_token.Owed, "not in the group yet"):
+            self.telegram(status="left")
+
+    def test_without_alertmanagers_settings_beside_it_the_token_is_refused(self):
+        with self.assertRaisesRegex(rotator_token.Refused, "there is no .*values.yaml: clone"):
+            self.telegram(chat=None)
+
+    def test_settings_without_the_chat_id_are_told(self):
+        older = "chat_id_file: /etc/secrets/telegram/chat_id"
+        for lacks in ({"chat": older}, {"receiver": "another"}):
+            with self.assertRaisesRegex(rotator_token.Refused, "no chat_id: pull"):
+                self.telegram(**lacks)
+
+    def test_settings_that_are_no_yaml_are_not_quoted(self):
+        with self.assertRaisesRegex(rotator_token.Refused, "values.yaml is no YAML$") as raised:
+            self.telegram(chat='chat_id: "-100042')
+        self.assertNotIn("100042", str(raised.exception))
+
     def test_a_token_of_another_account_is_refused(self):
         def answer(url, headers=None, data=None, method=None, page=False):
             return 200, {"login": "pvginkel"}, {}

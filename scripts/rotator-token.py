@@ -6,7 +6,8 @@
 
 The names, and what each token is for, are TOKENS below; the page each is made on is in
 docs/runbooks/secret-rotator-go-live.md. Run it from a checkout of this repo that holds the vault
-password: a KubeCoder environment, or wrkdev.
+password: a KubeCoder environment, or wrkdev. The token `telegram` also needs a checkout of
+PlatformAddOnsDeploy beside it.
 
 It logs in to OpenBao (scripts/bao-login.sh), asks for the token without showing it, and tries it on
 the site it belongs to. A token the site refuses, or one of another account, is not stored. The
@@ -31,6 +32,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+import yaml
+
 REPO = Path(__file__).resolve().parent.parent
 CEXEC = ["cexec", "iac"] if os.environ.get("KUBECODER_ENVIRONMENT_ID") else []
 LOGIN = '. "$0/scripts/bao-login.sh" && exec "$@"'
@@ -38,6 +41,8 @@ YOUTRACK = "https://issues.webathome.org"
 JENKINS = "https://jenkins.webathome.org"
 GITHUB = "https://api.github.com"
 OWNER = "pvginkel"
+ALERTS = "PlatformAddOnsDeploy/prometheus/config/prd/values.yaml"
+ALERTS_RECEIVER = "telegram-direct"
 
 
 class Refused(Exception):
@@ -112,6 +117,22 @@ def store(leaf, token, extra):
 # --- The sites ------------------------------------------------------------------------------------
 
 
+def alerts_chat(repos):
+    """The id of the alerts' group, where Alertmanager posts too, from its settings. They are in a
+    private repository, so no error names it."""
+    path = repos / ALERTS
+    try:
+        values = yaml.safe_load(path.read_text())
+    except FileNotFoundError:
+        raise Refused(f"there is no {path}: clone PlatformAddOnsDeploy beside Ansible") from None
+    except yaml.YAMLError:  # it quotes the file
+        raise Refused(f"{path} is no YAML") from None
+    for receiver in values["alertmanager"]["config"]["receivers"]:
+        if receiver["name"] == ALERTS_RECEIVER and "chat_id" in receiver["telegram_configs"][0]:
+            return receiver["telegram_configs"][0]["chat_id"]
+    raise Refused(f"{path} gives {ALERTS_RECEIVER} no chat_id: pull PlatformAddOnsDeploy")
+
+
 def telegram(token):
     def call(method):
         return fetch(f"https://api.telegram.org/bot{token}/{method}")[1]
@@ -121,8 +142,7 @@ def telegram(token):
         raise Refused("Telegram does not know this token")
     bot = me["result"]
     print(f"  Telegram: the bot @{bot['username']}")
-    # Alertmanager posts in the same group, so its leaf has the group's id; the id is no secret.
-    chat = read("eso/prd/prometheus/prd/telegram", "chat_id")
+    chat = alerts_chat(REPO.parent)
     member = call(f"getChatMember?chat_id={chat}&user_id={bot['id']}").get("result", {})
     if member.get("status") not in ("member", "administrator"):
         raise Owed("the bot is not in the group yet: add it, then run this with --check")
