@@ -340,8 +340,8 @@ First-apply procedure:
 
 1. **Store the client secret** in the leaf, key `client_secret`: the
    secret on the `openbao` client's Credentials tab in Keycloak.
-   [`secret-rotator-go-live.md`](../../../docs/runbooks/secret-rotator-go-live.md)
-   § W4 copies it there through the rotator's Keycloak client; by hand:
+   [`secret-rotator-kinds.md`](../../../docs/runbooks/secret-rotator-kinds.md#keycloak-client)
+   § `keycloak-client` copies it there through the rotator's Keycloak client; by hand:
 
    ```
    read -rs s && printf %s "$s" | bao kv put -mount=kv rotator/oidc-auth-client client_secret=-; unset s

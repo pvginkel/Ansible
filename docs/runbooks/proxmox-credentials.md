@@ -55,8 +55,9 @@ it falls due. The plan:
    on stdin.
 3. Writes `kv/iac/proxmox#password` and its catalog copy `proxmox-password`, syncs
    `kubecoder-prd/kubecoder-secret-catalog` and restarts `kubecoder-prd/deployment/kubecoder-controller`.
-   The controller's restart restarts every prd KubeCoder environment, the one you work from among
-   them. The UI keeps running in srviac's tmux session: run `secret-rotator-ui` again to reattach.
+   The controller then restarts the running environments that hold the password. Those are
+   Ansible's, and no others. The UI keeps running in srviac's tmux session: run
+   `secret-rotator-ui` again to reattach.
 4. Shows the new password: store it in Roboform (`PVE root@pam`), then press **Done**.
 5. Stamps the key.
 

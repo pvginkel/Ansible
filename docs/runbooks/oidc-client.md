@@ -570,9 +570,10 @@ Afterwards the namespace held `keycloak-client`, with no owner, and no `pgadmin-
    and the `keycloak-client` seed-row tests (`tests/test_keycloak_client.py`) follow. The catalog
    marks the leaf's row deleted, and the client's marker comes in where the kind can rotate the
    app's stage
-   ([§ Rotating the client secret](#rotating-the-client-secret)). The
-   [go-live runbook](secret-rotator-go-live.md)'s `keycloak-client` loops drop the leaf, and the
-   marker joins its wave 4 lists and the stagger of its item 13.
+   ([§ Rotating the client secret](#rotating-the-client-secret)). In
+   [`secret-rotator-kinds.md`](secret-rotator-kinds.md), the loops of
+   [`keycloak-client`](secret-rotator-kinds.md#keycloak-client) drop the leaf, and the marker joins
+   the lists and the stagger of [`terraform`](secret-rotator-kinds.md#terraform).
 4. **The sign-in.** The operator signs in to the app through Keycloak once.
 
 ## A change to an adopted client

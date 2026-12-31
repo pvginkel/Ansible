@@ -775,9 +775,9 @@ and run `playbooks/step-ca.yml` again: step-ca restarts on the old key.
 
 SecretRotator's `step-ca-password` plan of
 `eso/prd/kubecoder/prd/step-ca-provisioner-password` runs in `secret-rotator ui`. Start the UI
-with `ssh -t ansible@srviac secret-rotator-ui`: the plan restarts the prd KubeCoder controller,
-and with it the environment you work from, and the UI's tmux session outlives that. After a lost
-session, run the command again to reattach.
+with `ssh -t ansible@srviac secret-rotator-ui`: it runs in a tmux session on srviac, which outlives
+a lost SSH session, and the same command reattaches to it. The plan restarts the KubeCoder
+controllers of both stages, but no environment: none holds this password.
 
 The plan reads the `kubecoder-jwk` key step-ca serves, generates the new password and opens the
 step *Give kubecoder-jwk a new key pair under the new password*. The password comes from that

@@ -56,7 +56,7 @@ With none of its key variables set, the script writes no key, only the `@cert-au
 Done by hand, last on 2026-12-30:
 
 1. Make the new pair on tmpfs, comment `pve-root`, and add its public half beside the old one on one node and on the router. Log in to all four machines with the new key alone (`ssh -F /dev/null -o IdentitiesOnly=yes -o IdentityAgent=none -i <key>`).
-2. Write the private half as a patch of its one key, since the leaf holds KubeCoder's whole catalog: `bao kv patch -mount=kv -method=patch -cas=<current version> eso/prd/kubecoder/prd/catalog ssh-key-pve=- < <key>`. Then force the sync of ExternalSecret `kubecoder-prd/kubecoder-secret-catalog` ([argocd.md](argocd.md)). KubeCoder's controller needs no restart. A running environment keeps the old key until `kc env restart` or a stop and start.
+2. Write the private half as a patch of its one key, since the leaf holds KubeCoder's whole catalog: `bao kv patch -mount=kv -method=patch -cas=<current version> eso/prd/kubecoder/prd/catalog ssh-key-pve=- < <key>`. Then force the sync of ExternalSecret `kubecoder-prd/kubecoder-secret-catalog` ([argocd.md](argocd.md)). KubeCoder's controller needs no restart. A running environment keeps the old key until `kc env restart`, a stop and start, or the next start of KubeCoder's controller, which restarts the environments that hold a changed value.
 3. Commit `ansible/files/pve.pub`, and replace the operator's copies.
 4. Take the old line off one node and the router, by its key text, since both lines carry the same comment.
 
