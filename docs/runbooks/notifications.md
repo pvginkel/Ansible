@@ -38,9 +38,9 @@ The design is NotificationsSpecs `handovers/ntfy-notifications-2026-10-10.md`, ย
   pw()  { cexec iac kubectl --kubeconfig "$HOME/.kube/config-prd-write" --context prd -n prometheus-prd "$@" </dev/null; }
   ```
 
-- **Checkouts.** The commands read NotificationsDeploy and KubeCoderDeploy at `origin/main`, from
-  checkouts under `/work/scratch`. Clone a missing one with
-  `git clone https://github.com/pvginkel/<Repo>.git /work/scratch/<Repo>`.
+- **Checkouts.** The commands read NotificationsDeploy at `origin/main`, from a checkout under
+  `/work/scratch`. Clone a missing one with
+  `git clone https://github.com/pvginkel/NotificationsDeploy.git /work/scratch/NotificationsDeploy`.
 
 ## The two leaves
 
@@ -58,10 +58,15 @@ key are its leaf's row in the secret catalog,
 | | `bridge-hash` | The bcrypt hash of the ntfy user `bridge`, which only writes, and never logs in | A throwaway password that is never stored, through `ntfy user hash` |
 | | `bridge-token` | The `bridge` user's token, `tk_` and 29 characters: the bridge's `NTFY_TOKEN` | `ntfy token generate` |
 | `eso/prd/notifications/prd/registrations` | `jenkins-token`, `alertmanager-token`, `kubecoder-token`, `kubecoder-dev-token` | The bearer token each registration's senders hold: 43 URL-safe characters, the rotator's `random` | Generated |
-| | `kubecoder-telegram-bot-token`, `kubecoder-telegram-chat-ids` | KubeCoder prd's bot and its alerts chats | `eso/prd/kubecoder/prd/bot-token#token`; KubeCoderDeploy `config/prd/values.yaml` `bot.alertChatIds`, joined by commas |
-| | `kubecoder-dev-telegram-bot-token`, `kubecoder-dev-telegram-chat-ids` | KubeCoder dev's bot and its alerts chats | `eso/prd/kubecoder/dev/bot-token#token`; KubeCoderDeploy `config/dev/values.yaml` `bot.alertChatIds`, joined by commas |
-| | `kerstdiner-token`, `kerstdiner-telegram-bot-token`, `kerstdiner-telegram-chat-ids` | KerstDiner's registration: the bearer token its backend sends under, which `eso/prd/kerstdiner/prd/notifications#token` copies, and the bot of its own and the family group it posts to. The chart reads them once NotificationsDeploy's values have the registration | The token generated, the bot's token and the chat id entered by the operator, on 2026-11-20 ([Adding a registration](#adding-a-registration)). No block writes them, and block 3 keeps them |
+| | `kubecoder-telegram-bot-token` | KubeCoder prd's bot | `eso/prd/kubecoder/prd/bot-token#token` |
+| | `kubecoder-dev-telegram-bot-token` | KubeCoder dev's bot | `eso/prd/kubecoder/dev/bot-token#token` |
+| | `kerstdiner-token`, `kerstdiner-telegram-bot-token` | KerstDiner's registration: the bearer token its backend sends under, which `eso/prd/kerstdiner/prd/notifications#token` copies, and the bot of its own. The chart reads them once NotificationsDeploy's values have the registration | The token generated and the bot's token entered by the operator, on 2026-11-20 ([Adding a registration](#adding-a-registration)). No block writes them, and block 3 keeps them |
 | | `pilot-app-pvginkel-token`, `pilot-app-mvdbovenkamp-token`, `pilot-app-dev-pvginkel-token` | The bearer token Pilot's backend sends a person's notifications under: Pilot's for `pvginkel` and `mvdbovenkamp`, Pilot dev's for `pvginkel`. Each person pastes theirs on Pilot's profile page, and Pilot keeps it in its own database, so no leaf copies it: the rotator's `manual`, every 365 days | Generated when the registration was added ([Adding a registration](#adding-a-registration)). No block writes them, and block 3 keeps them |
+
+The chats a registration posts to are no secret and are in neither leaf: they are its
+`telegram.chatIds` in NotificationsDeploy `config/prd/values.yaml`. Those of `kubecoder` and
+`kubecoder-dev` are the alert chats of KubeCoder's bots, KubeCoderDeploy `config/<stage>/values.yaml`
+`bot.alertChatIds`.
 
 A new leaf also needs what [openbao.md ยง A new leaf](openbao.md#a-new-leaf) lists.
 
@@ -75,8 +80,8 @@ whole. A block that fails stops before it writes.
 
    ```bash
    unset ntfy
-   nd=/work/scratch/NotificationsDeploy kd=/work/scratch/KubeCoderDeploy
-   git -C "$nd" fetch -q origin && git -C "$kd" fetch -q origin
+   nd=/work/scratch/NotificationsDeploy
+   git -C "$nd" fetch -q origin
    ver=$(git -C "$nd" show origin/main:config/prd/values.yaml | sed -n 's|.*binwiederhier/ntfy v\([0-9.]*\).*|\1|p')
    dl=$(mktemp -d) rel=https://github.com/binwiederhier/ntfy/releases/download/v$ver
    curl -sSfL --output-dir "$dl" -O "$rel/ntfy_${ver}_linux_amd64.tar.gz" -O "$rel/checksums.txt"
@@ -107,9 +112,9 @@ whole. A block that fails stops before it writes.
    )
    ```
 
-3. **`registrations`.** The tokens are generated, the KubeCoder bots' tokens copied from their
-   leaves, and their chat lists read from KubeCoderDeploy. The block reads the leaf first and
-   keeps every key it does not write, Pilot's tokens among them. Its write is a check-and-set
+3. **`registrations`.** The tokens are generated, and the KubeCoder bots' tokens copied from their
+   leaves. The block reads the leaf first and keeps every key it does not write, Pilot's tokens
+   among them. Its write is a check-and-set
    (`-cas`) on the version it read, so a leaf that changed after the read, or exists where the
    read found none, refuses the write and drops no key. On a first seeding the read answers `No
    value found at kv/data/eso/prd/notifications/prd/registrations`, and the write is `-cas=0`:
@@ -120,21 +125,17 @@ whole. A block that fails stops before it writes.
      leaf=eso/prd/notifications/prd/registrations
      rnd() { openssl rand -base64 32 | tr '+/' '-_' | tr -d '=\n'; }
      src() { bao kv get -mount=kv -field="$2" "eso/prd/$1"; }
-     chats() { git -C "$kd" show "origin/main:config/$1/values.yaml" | yq -r '.bot.alertChatIds | join(",")'; }
      if cur=$(bao kv get -mount=kv -format=json "$leaf"); then
        old=$(jq -c '.data.data // {}' <<<"$cur") ver=$(jq -r '.data.metadata.version' <<<"$cur")
      else
        old={} ver=0
      fi
      kb=$(src kubecoder/prd/bot-token token)
-     kc=$(chats prd)
      db=$(src kubecoder/dev/bot-token token)
-     dc=$(chats dev)
-     OLD=$old JT=$(rnd) AT=$(rnd) KT=$(rnd) KB=$kb KC=$kc DT=$(rnd) DB=$db DC=$dc \
+     OLD=$old JT=$(rnd) AT=$(rnd) KT=$(rnd) KB=$kb DT=$(rnd) DB=$db \
      jq -n '(env.OLD | fromjson) + {"jenkins-token": env.JT, "alertmanager-token": env.AT,
          "kubecoder-token": env.KT, "kubecoder-telegram-bot-token": env.KB,
-         "kubecoder-telegram-chat-ids": env.KC, "kubecoder-dev-token": env.DT,
-         "kubecoder-dev-telegram-bot-token": env.DB, "kubecoder-dev-telegram-chat-ids": env.DC}' \
+         "kubecoder-dev-token": env.DT, "kubecoder-dev-telegram-bot-token": env.DB}' \
        | bao kv put -mount=kv -cas="$ver" "$leaf" -
    )
    ```
@@ -142,7 +143,7 @@ whole. A block that fails stops before it writes.
    Blocks 2 and 3 each answer with the leaf's path and its metadata, `version` among it.
 
 4. **Check, and clean up.** Each key prints as `true` when it holds a value: six keys, then
-   eight, and on a re-seed also every key block 3 kept, Pilot's three tokens among them.
+   six, and on a re-seed also every key block 3 kept, Pilot's three tokens among them.
 
    ```bash
    for leaf in ntfy-auth registrations; do
@@ -209,7 +210,7 @@ the leaf before NotificationsDeploy's push.
    ```
 
 2. **Telegram**, for a registration with that channel: the bot's token, copied from the bot's own
-   leaf, and the chat ids, comma-separated.
+   leaf. The chat ids are no secret and never go into OpenBao: step 6 has them.
 
    ```bash
    (
@@ -217,7 +218,6 @@ the leaf before NotificationsDeploy's push.
      bot=$(bao kv get -mount=kv -field=<key> eso/prd/<bot's leaf>)
      printf %s "$bot" | bao kv patch -mount=kv eso/prd/notifications/prd/registrations "$reg-telegram-bot-token=-"
    )
-   printf %s '<chat id>,<chat id>' | bao kv patch -mount=kv eso/prd/notifications/prd/registrations "$reg-telegram-chat-ids=-"
    ```
 
    Make the bot an admin of its group, so that a dismiss can delete its message after 48 hours.
@@ -245,13 +245,12 @@ the leaf before NotificationsDeploy's push.
    | `<registration>-token`, which a person pastes into the sender | `manual`, with `args` `{"type":"notification-bridge-token"}`, `interval` `365d` and its own `notes` |
    | `<registration>-telegram-bot-token`, copied from the bot's own leaf | `copy:eso/prd/<bot's leaf>#<key>` |
    | `<registration>-telegram-bot-token`, which no other leaf holds | `manual`, with `args` `{"type":"telegram-bot-token"}`, `interval` `365d` and its own `notes` |
-   | `<registration>-telegram-chat-ids` | `none` |
    | The copy in the sender's leaf | `copy:eso/prd/notifications/prd/registrations#<registration>-token` |
 
    Without its entry a key of `registrations` takes the leaf's default, `random`, at the next
    `secret-rotator annotate --apply`, and the nightly run then overwrites it with a generated
-   token. The bridge is left without the bot's token or the chat ids, or refuses the token a person
-   pasted. `annotate` names such a key, in the dry run and with `--apply`:
+   token. The bridge is left without the bot's token, or refuses the token a person pasted.
+   `annotate` names such a key, in the dry run and with `--apply`:
 
    ```
    takes the leaf's default random: eso/prd/notifications/prd/registrations#<key>
@@ -262,11 +261,16 @@ the leaf before NotificationsDeploy's push.
    and `kubecoder-token`. Any other key of the leaf that it names needs its entry.
 5. **The icon**: a 128-pixel square PNG in NotificationsDeploy `chart/files/icons/`. The render
    test holds the icons' total under 190,000 bytes.
-6. **The values entry** in NotificationsDeploy `config/prd/values.yaml`: the registration under
-   `registrations`, each secret a whole `$NAME` placeholder, and one line per key under
-   `externalSecrets.secrets.registrations.data`, the key under its placeholder's upper-snake name
-   (`<registration>-telegram-chat-ids` as `<REGISTRATION>_TELEGRAM_CHAT_IDS`). Run `kc project test`
-   there, then push. The changed ConfigMap and ExternalSecret restart the pod, with a short gap.
+6. **The values entry** in NotificationsDeploy `config/prd/values.yaml`, a private repository:
+   - the registration under `registrations`, each secret a whole `$NAME` placeholder;
+   - its chat ids there in plain text, as `telegram.chatIds`: one quoted string, comma-separated,
+     `"<chat id>,<chat id>"`. They have no placeholder and no line below;
+   - one line per key of the leaf under `externalSecrets.secrets.registrations.data`, the key under
+     its placeholder's upper-snake name (`<registration>-telegram-bot-token` as
+     `<REGISTRATION>_TELEGRAM_BOT_TOKEN`).
+
+   Run `kc project test` there, then push. The changed ConfigMap and ExternalSecret restart the pod,
+   with a short gap.
 7. Subscribe the phone to the topic if it is a new one ([Subscribing a phone](#subscribing-a-phone)).
 
 ## Seeding the Jenkins adapter's leaf
@@ -379,8 +383,8 @@ The why's shape is in Notifications' README,
 - **Telegram, `HTTP 401`**: the bot's token in the `registrations` leaf is not the bot's. It is a
   copy, so copy it again from the bot's leaf ([The two leaves](#the-two-leaves)), then force the
   sync and restart.
-- **Telegram, `HTTP 403` or `HTTP 400`**: the bot was removed from the chat, or a chat id is wrong.
-  The why names the chat.
+- **Telegram, `HTTP 403` or `HTTP 400`**: the bot was removed from the chat, or a chat id in the
+  registration's `telegram.chatIds` is wrong. The why names the chat.
 - **ntfy, not reached or `HTTP 5xx`**: ntfy itself; [NtfyDown](#ntfydown-fires).
 
 `http://prometheus.home` shows the failures per registration and channel:

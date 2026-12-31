@@ -50,6 +50,7 @@ The kinds stand in the order in which they go on:
 - [`k8s-sa-token`](#k8s-sa-token)
 - [`pve-root-password`](#pve-root-password)
 - [`samba-user`](#samba-user)
+- [`operator-password`](#operator-password)
 - [`step-ca-password`](#step-ca-password)
 - [`terraform`](#terraform)
 - [The Ceph checks](#the-ceph-checks)
@@ -168,10 +169,10 @@ them the one you work from. Slice 060.
 
 The hosts are the Ansible inventory's group `ansible_key`, read when the plan is built:
 
-- `ansible_key_always_up`, reached over SSH: pve, pve1, pve2, srviac, srvk8s1–4, srvvault1–3 and
-  wrkdev;
-- `ansible_key_may_be_off`, reached through their PVE node's guest agent: srvk8sdev, and
-  `wrkscratchk8s1` and `wrkscratchk8s2` while they exist.
+- `ansible_key_always_up`, reached over SSH: pve, pve1, pve2, srviac, srvk8s1–4 and srvvault1–3;
+- `ansible_key_may_be_off`, reached through their PVE node's guest agent: srvk8sdev, wrkdev, and
+  `wrkscratchk8s1` and `wrkscratchk8s2` while they exist. A rotation starts one that is off, and
+  shuts it down again. One that runs, as wrkdev does by default, stays running.
 
 It goes on right after `random`, as the second kind, moved forward by the operator's ruling
 https://pilot.ginbov.nl/projects/secret-rotation/project/blocks/D3. So its preparations are the
@@ -264,8 +265,8 @@ no `you` line. The key has no stamp, so the kind's first night rotates it.
 
 | Step | What it reads, and what it does |
 | --- | --- |
-| `vm.start` | `start srvk8sdev if it is off`, and the same for `wrkscratchk8s1` and `wrkscratchk8s2` |
-| `ssh_key.reach` | `check that the 12 hosts reached over SSH answer` |
+| `vm.start` | `start srvk8sdev if it is off`, and the same for `wrkdev`, `wrkscratchk8s1` and `wrkscratchk8s2` |
+| `ssh_key.reach` | `check that the 11 hosts reached over SSH answer` |
 | `ssh.keygen` | silent: a new ed25519 pair |
 | `ansible.run` | `authorise the new key for ansible on every host and log in with it`: `playbooks/rotate-ansible-key.yml` adds the new public half, then logs in to each host with the new private half |
 | `github.commit` | `commit ansible/roles/bootstrap/files/ansible.pub to pvginkel/Ansible`: on `main`, for the bootstrap role and Terraform's cloud-init |
@@ -293,13 +294,14 @@ shutdown.
 cd /work/Ansible && . scripts/rotator-agent.sh
 iacsh <<'EOF'
 command -v ansible-playbook ssh-keygen
-check 'from secret_rotator.kinds.ssh_key.hosts import hosts
+check 'from secret_rotator.inventory import ALWAYS_UP, MAY_BE_OFF, read
 from secret_rotator.kinds.ssh_key.steps import Reach
 from secret_rotator.sshsteps import Ssh
 from secret_rotator.github import GitHub
-found = hosts()
-print(found)
-print(Reach(Ssh(), found.always_up).unanswered(bao))
+found = read()
+print("always up:", *found.hosts(ALWAYS_UP))
+print("may be off:", *found.hosts(MAY_BE_OFF))
+print(Reach(Ssh(), found.hosts(ALWAYS_UP)).unanswered(bao))
 github = GitHub()
 github.authenticate(val("rotator/ssh-key/credentials#token"))
 held = github.contents("pvginkel/Ansible", "ansible/roles/bootstrap/files/ansible.pub", "main")
@@ -311,11 +313,11 @@ EOF
 
 - Two paths. Without `ansible-playbook`, every `ansible.run` fails with `ansible-playbook is not on
   the PATH` before it changes anything: stop.
-- `Hosts(always_up=('pve', 'pve1', 'pve2', 'srviac', 'srvk8s1', 'srvk8s2', 'srvk8s3', 'srvk8s4',
-  'srvvault1', 'srvvault2', 'srvvault3', 'wrkdev'), may_be_off=('srvk8sdev', 'wrkscratchk8s1',
-  'wrkscratchk8s2'))`, then `None`. `<host> does not answer: …` names a host that is down: on such a
-  night the run skips the plan, with that line on the card. A host that refuses the login counts as
-  an answer here, and fails the playbook's check below.
+- `always up: pve pve1 pve2 srviac srvk8s1 srvk8s2 srvk8s3 srvk8s4 srvvault1 srvvault2 srvvault3`,
+  `may be off: srvk8sdev wrkdev wrkscratchk8s1 wrkscratchk8s2`, then `None`. In place of the `None`,
+  `<host> does not answer: …` names a host that is down: on such a night the run skips the plan,
+  with that line on the card. A host that refuses the login counts as an answer here, and fails the
+  playbook's check below.
 - The public half that `ansible.pub` holds, `ssh-ed25519 … ansible`. `HTTP 401`: GitHub refuses the
   token. The repository is public, so this read shows only that GitHub takes the token. That it can
   write is what `rotator-token.py --check` tried.
@@ -328,9 +330,10 @@ cd /work/Ansible && . scripts/rotator-agent.sh
 check 'import time
 from secret_rotator.vmsteps import Pve
 pve = Pve()
-for name in ("srvk8sdev", "wrkscratchk8s1", "wrkscratchk8s2"):
+for name in ("wrkdev", "wrkscratchk8s1", "wrkscratchk8s2"):
     print(name, pve.find(name), flush=True)
-guest = pve.find("srvk8sdev")
+guest = pve.live(pve.find("srvk8sdev"))
+print("srvk8sdev", guest, flush=True)
 if guest.status != "running":
     pve.start(guest)
 for _ in range(90):
@@ -343,10 +346,12 @@ print("agent:", why)'
 
 **Reading.**
 
-- `srvk8sdev Guest(name='srvk8sdev', node='pve', vmid=919, status='stopped', uptime=0)`, then
+- `wrkdev Guest(name='wrkdev', node='pve', vmid=112, status='running', uptime=…)`, then
   `wrkscratchk8s1 None` and `wrkscratchk8s2 None` while no scratch VM exists. The plan leaves a VM
-  that doesn't exist alone, and starts a scratch VM that is stopped. `status='running'`: somebody
-  uses srvk8sdev, so leave out the shutdown below.
+  that doesn't exist alone, and starts one that is stopped, wrkdev among them.
+- `srvk8sdev Guest(name='srvk8sdev', node='pve', vmid=919, status='stopped', uptime=0)`, as its own
+  node has it now. The cluster's list, which the lines above come from, can be ten seconds behind.
+  `status='running'`: somebody uses srvk8sdev, so leave out the shutdown below.
 - `agent: None`. After 15 minutes without an answer it says why: the nightly run would skip the plan
   after the same wait. Read why before you go on.
 - A traceback from `qm start 919 on pve`: PVE refuses the start, and every plan would fail at its
@@ -354,19 +359,19 @@ print("agent:", why)'
 
 **The playbook**, as the add run runs it, with the key the leaf holds, which every host has already.
 The snippet writes the extra vars that the plan stages into a `0600` file on tmpfs, with where each
-VM that may be off runs. `--check` reaches srvk8sdev's guest agent for real, in check mode, and
-skips the proof. The two parts share the file, so they share a container:
+VM that may be off runs. `--check` reaches the guest agents of srvk8sdev and wrkdev for real, in
+check mode, and skips the proof. The two parts share the file, so they share a container:
 
 ```sh
 cd /work/Ansible && . scripts/rotator-agent.sh
 iacsh <<'EOF'
 check 'import json
 from pathlib import Path
-from secret_rotator.kinds.ssh_key.hosts import hosts
+from secret_rotator.inventory import MAY_BE_OFF, read
 from secret_rotator.sshsteps import public_line
 from secret_rotator.vmsteps import Pve
 pve, private = Pve(), val("iac/ansible-ssh-key#private")
-found = {vm: pve.find(vm) for vm in hosts().may_be_off}
+found = {vm: pve.find(vm) for vm in read().hosts(MAY_BE_OFF)}
 where = {f"key_rotation_vm_{vm}": "absent" if g is None else f"{g.node}/{g.vmid}" for vm, g in found.items()}
 os.umask(0o077)
 Path("/dev/shm/rotate-check.json").write_text(json.dumps({"key_rotation_state": "present",
@@ -380,16 +385,18 @@ EOF
 
 **Reading.**
 
-- `{'key_rotation_vm_srvk8sdev': 'pve/919', 'key_rotation_vm_wrkscratchk8s1': 'absent',
-  'key_rotation_vm_wrkscratchk8s2': 'absent'}` while no scratch VM exists.
-- The `PLAY RECAP`: `localhost`, the 12 always-up hosts and srvk8sdev, each `changed=0 unreachable=0
-  failed=0`. Every host holds the key, and the check changes nothing.
+- `{'key_rotation_vm_srvk8sdev': 'pve/919', 'key_rotation_vm_wrkdev': 'pve/112',
+  'key_rotation_vm_wrkscratchk8s1': 'absent', 'key_rotation_vm_wrkscratchk8s2': 'absent'}` while no
+  scratch VM exists.
+- The `PLAY RECAP`: `localhost`, the 11 always-up hosts, srvk8sdev and wrkdev, each `changed=0
+  unreachable=0 failed=0`. Every host holds the key, and the check changes nothing.
 - `changed=1` on a host: its `authorized_keys` lacks the key the leaf holds, though Ansible logs in
   there. Read which key it takes before you go on.
 - `unreachable=1`: the container's SSH to that host fails at its key, the host CA or the login. The
-  playbook never connects to srvk8sdev itself: its tasks run on its PVE node.
-- `failed=1` on srvk8sdev, at `Set the key in the authorized_keys file through the guest agent`: the
-  guest exec failed, and its output names what refused: sudo, qm or the guest agent. Stop.
+  playbook never connects to srvk8sdev or wrkdev itself: their tasks run on their PVE node.
+- `failed=1` on srvk8sdev or wrkdev, at `Set the key in the authorized_keys file through the guest
+  agent`: the guest exec failed, and its output names what refused: sudo, qm or the guest agent.
+  Stop.
 
 **The shutdown**, as the run makes it after a plan that started srvk8sdev, `sudo -n qm shutdown 919
 --timeout 300 --forceStop 1`:
@@ -398,8 +405,9 @@ EOF
 cd /work/Ansible && . scripts/rotator-agent.sh
 check 'from secret_rotator.vmsteps import Pve
 pve = Pve()
-pve.shutdown(pve.find("srvk8sdev"))
-print(pve.find("srvk8sdev"))'
+guest = pve.find("srvk8sdev")
+pve.shutdown(guest)
+print(pve.live(guest))'
 ```
 
 **Reading:** within 5 minutes, `Guest(name='srvk8sdev', node='pve', vmid=919, status='stopped',
@@ -424,7 +432,7 @@ cd /work/Ansible/ansible && cexec iac poetry run ansible ansible_key_always_up -
   -a "id -nG pvginkel; passwd -S pvginkel | cut -d' ' -f2; grep -cF '$(cut -d' ' -f2 roles/bootstrap/files/pvginkel.pub)' ~pvginkel/.ssh/authorized_keys; grep -c . ~ansible/.ssh/authorized_keys"
 ```
 
-**Reading:** for each of the 12 hosts `CHANGED | rc=0` and four lines:
+**Reading:** for each of the 11 hosts `CHANGED | rc=0` and four lines:
 
 - groups with `sudo` among them;
 - `P`: a password is set, which `sudo` asks for;
@@ -433,7 +441,7 @@ cd /work/Ansible/ansible && cexec iac poetry run ansible ansible_key_always_up -
   morning after the rotation, each host must have the same number.
 
 `no such user`, `L`, `NP` or a `0` in the third line: that way in is broken there. Stop. The check
-doesn't reach srvk8sdev and the scratch VMs.
+doesn't reach the hosts that may be off: srvk8sdev, wrkdev and the scratch VMs.
 
 Then commit `ssh-key` into `kinds_enabled`, alone.
 
@@ -455,9 +463,9 @@ What a night of this kind does:
   next night. A host that answers and refuses the key fails the plan.
 - srvk8sdev, off by default, is started through its node, and its guest agent gets up to 15 minutes.
   Once the plan ends, whatever its outcome, the run shuts it down again. Past the 15 minutes the
-  plan is skipped the same quiet way, and srvk8sdev is shut down again. A scratch VM that exists
-  goes the same way. One that doesn't exist needs nothing, since Terraform builds it with the
-  committed key.
+  plan is skipped the same quiet way, and srvk8sdev is shut down again. wrkdev goes the same way
+  when it is off, and so does a scratch VM that exists. One that doesn't exist needs nothing, since
+  Terraform builds it with the committed key.
 - The commit, `rotate the ansible user's SSH key (secret-rotator)`, lands on Ansible's `main` and
   starts `IaC/Build-Main`. From then until the next apply of `terraform/prd`, every prd plan
   replaces the cloud-init snippets of the nine VMs that Terraform built from scratch. `IaC/Scheduled
@@ -479,11 +487,12 @@ night | sed -n '/ssh-key plan of/,/^\(── \|card: \)/p'
 down on pve` and `rotated`:
 
 - `start srvk8sdev if it is off · srvk8sdev started on pve: it is shut down again after the plan`,
-  and `start wrkscratchk8s1 if it is off · wrkscratchk8s1 does not exist: nothing to start`, the
-  same for `wrkscratchk8s2`;
-- `check that the 12 hosts reached over SSH answer · 12 hosts answer`;
+  `start wrkdev if it is off · wrkdev runs on pve: left running`, and `start wrkscratchk8s1 if it is
+  off · wrkscratchk8s1 does not exist: nothing to start`, the same for `wrkscratchk8s2`;
+- `check that the 11 hosts reached over SSH answer · 11 hosts answer`;
 - `authorise the new key for ansible on every host and log in with it · <n> hosts ok, 13 changed`:
-  the recap's hosts, `localhost` among them, with the 12 always-up hosts and srvk8sdev changed;
+  the recap's hosts, `localhost` among them, with the 11 always-up hosts, srvk8sdev and wrkdev
+  changed;
 - `commit ansible/roles/bootstrap/files/ansible.pub to pvginkel/Ansible · <sha7>:
   ansible/roles/bootstrap/files/ansible.pub committed to main`;
 - `write iac/ansible-ssh-key` and `copy to eso/prd/kubecoder/prd/catalog#ssh-key-ansible`;
@@ -518,7 +527,7 @@ cd ansible && cexec iac poetry run ansible ansible_key_always_up -m shell \
 - `1`: the pod's key is the new one. `0`: the environment has not restarted since the rotation.
 - `1`: srviac's copy holds the new key.
 - `status: stopped`: the run shut srvk8sdev down again, read with the pod's key alone.
-- Each of the 12 hosts `CHANGED | rc=0` with `0`, `1`, and the number it had before the commit. The
+- Each of the 11 hosts `CHANGED | rc=0` with `0`, `1`, and the number it had before the commit. The
   old half is gone, the new one is there, and no other key of `ansible` went with it. Ansible is
   root on the hosts, so the path has to name `~ansible`: a bare `~` is root's file, which never held
   the key.
@@ -547,10 +556,11 @@ login() {  # login <key file> <known_hosts> <host key algorithms> <host>
 ca=ansible/files/known_hosts.d/homelab algs=ssh-ed25519-cert-v01@openssh.com,ssh-ed25519
 for h in pve pve1 pve2 srviac srvk8s{1..4} srvvault{1..3} wrkdev; do
   echo "$h: old: $(login "$f" $ca $algs $h) new: $(login ~/.ssh/id_ed25519_ansible $ca $algs $h)"; done
-read -r node vmid state < <(ssh -o BatchMode=yes ansible@pve 'sudo pvesh get /cluster/resources --type vm --output-format json' </dev/null \
-  | jq -r '.[] | select(.name == "srvk8sdev") | "\(.node) \(.vmid) \(.status)"')
-echo "srvk8sdev: $node $vmid $state"
+read -r node vmid < <(ssh -o BatchMode=yes ansible@pve 'sudo pvesh get /cluster/resources --type vm --output-format json' </dev/null \
+  | jq -r '.[] | select(.name == "srvk8sdev") | "\(.node) \(.vmid)"')
 onnode() { ssh -o BatchMode=yes "ansible@$node" "$@" </dev/null; }
+state=$(onnode "sudo qm status $vmid"); state=${state#status: }
+echo "srvk8sdev: $node $vmid $state"
 guest() { onnode "sudo qm guest exec $vmid -- $*" | jq -r '."out-data" // ."err-data" // "no output"'; }
 [ "$state" = running ] || onnode "sudo qm start $vmid"
 for i in {1..90}; do onnode "sudo qm guest cmd $vmid ping" 2>/dev/null && break; sleep 10; done
@@ -651,8 +661,8 @@ the drift job passes the snippets, and the pod logs in with the new key.
 
 `secret-rotator-ui` runs SecretRotator's UI on srviac, in the tmux session `secret-rotator`. A plan
 with an operator step never runs at night. It runs there, or as `rstart` by an agent who leaves the
-operator's own part to them. Three of the kinds below have such plans: `pve-root-password`,
-`step-ca-password`, and `samba-user` for the personal account. Slice 052.
+operator's own part to them. Four of the kinds below have such plans: `pve-root-password`,
+`operator-password`, `step-ca-password`, and `samba-user` for the personal account. Slice 052.
 
 `kinds_enabled` never holds such a plan back: the UI and `secret-rotator run` build and run it from
 the store's entries. Start none before its `plan` reads as below.
@@ -729,8 +739,11 @@ grep -c '^── ' /tmp/manual.txt; grep '^    ' /tmp/manual.txt | sort | uniq -
 **secret-rotator ui (srviac)**, one at a time and when it suits them. A `manual` key takes a new
 credential from its vendor's page, an `external` one the procedure in its note and then **Done**
 ([`external-key-due.md`](external-key-due.md)). They report nothing for it: the box reads `done`,
-and the key is gone from the next night's list. An agent works none of these keys by itself. The
-first session is read in [the post-go-live
+and the key is gone from the next night's list. An agent works none of these keys by itself. Nobody
+works `age_public_key` of `iac/tf-backend` and `tf-backend-age-public-key` of the two KubeCoder
+catalogs, where they are still listed: section 6 of [the
+go-live](secret-rotator-go-live.md#6--the-annotations-and-the-first-stamps) says why. The first
+session is read in [the post-go-live
 runbook](secret-rotator-post-go-live.md#5--the-first-session-in-the-rotators-screen-and-the-mock-repository).
 
 ## `approle`
@@ -738,22 +751,23 @@ runbook](secret-rotator-post-go-live.md#5--the-first-session-in-the-rotators-scr
 The secret_ids of OpenBao's AppRoles: the rotator's own in `iac/rotator-approle`, the others behind
 the marker leaves `rotator/approle/<role>`. A rotation mints a secret_id that expires after four
 times the interval and never sooner than 90 days, logs in with it, delivers it, and destroys the one
-the consumer held. Every 14 days for `rotator`, `backup`, `eso` and `jenkins`, every 90 for
-`iac-agent` and `openbao-admin`, never for `eso-dev`: its Secret is on the dev cluster, out of the
-rotator's reach. Slice 045.
+the consumer held. Every 14 days for `rotator`, `backup`, `eso`, `eso-dev` and `jenkins`, every 90
+for `iac-agent` and `openbao-admin`. The Secret of `eso-dev` is on the dev cluster, so its plan
+starts srvk8sdev when it is off, and the run shuts it down again. Slice 045, and 063 for `eso-dev`.
 
 **Ends:** the secret_id the consumer held.
 
 ### Plan and check
 
 The rotator can't read which secret_id `jenkins`, `backup`, `iac-agent` and `openbao-admin` hold. So
-its mint for a role that has more than one fails before it mints:
+its mint for a role that has more than one fails before it mints. For `eso` and `eso-dev` it reads
+the Secret, so they may have more:
 
 ```sh
 cd /work/Ansible && . scripts/rotator-agent.sh
 for r in jenkins backup iac-agent openbao-admin; do printf '%s ' "$r"; bao list -format=json "auth/approle/role/$r/secret-id" </dev/null | jq length; done
 iacsh <<'EOF'
-for l in iac/rotator-approle rotator/approle/{backup,eso,jenkins,iac-agent,openbao-admin}; do
+for l in iac/rotator-approle rotator/approle/{backup,eso,eso-dev,jenkins,iac-agent,openbao-admin}; do
   secret-rotator plan $l | awk '/^[^ ]/ {print} /^  [^ ]/ {p = /approle plan of|: blocked: |in flight: |cannot be read/} p && !/^      [A-Z]/'; done
 EOF
 ```
@@ -771,20 +785,86 @@ EOF
   - `backup`: `ansible.run`, `deliver the backup secret_id to the srvvaults`.
   - `eso`: `approle.k8s_secret` into `external-secrets-prd/openbao-eso-approle`, and after the
     `kv.write` the `k8s.rollout` of `external-secrets-prd/deployment/external-secrets-prd`.
+  - `eso-dev`: `vm.start` (`start srvk8sdev if it is off`) first, then the same two on dev, and
+    after the rollout the `eso.sync` of `ceph-csi-rbd-prd/csi-rbd-secret` on dev. That sync proves
+    the new login before the old secret_id is destroyed.
   - `jenkins`: `jenkins.credential` of `724520d1-a0c1-4fa3-8a9e-a027de7f469a`.
   - `iac-agent` and `openbao-admin`: a line with `you`, `operator.show`.
 - The mint's line reads `that expires in 90 days`, for the last two `in 360 days`.
 
+**What `eso-dev`'s plan finds on dev.** It reads and writes the Secret with the dev write token of
+the KubeCoder catalog, and it goes by the names of a Deployment and an ExternalSecret that no read
+of dev checks while dev is off. This starts srvk8sdev when it is off, waits up to 15 minutes until
+dev's external-secrets runs, and asks for each write the plan makes, as a dry run that changes
+nothing. Run it in the background:
+
+```sh
+cd /work/Ansible && . scripts/rotator-agent.sh
+check 'import time
+from secret_rotator.cluster import Cluster, SecretRef
+from secret_rotator.devcluster import Dev, connect
+from secret_rotator.kinds.approle import DEV_ESO, DEV_SYNCED
+from secret_rotator.kube import KubeError
+from secret_rotator.vmsteps import Pve
+pve, dev = Pve(), Dev(connect)
+guest = pve.live(pve.find(dev.vm))
+print(guest, flush=True)
+if guest.status != "running":
+    pve.start(guest)
+secret = SecretRef("external-secrets-prd", "openbao-eso-approle")
+cluster = Cluster(dev.kube(bao))
+def refused(ask):
+    try:
+        return ask()
+    except KubeError as e:
+        return str(e)
+def held():
+    found = cluster.kube.get(secret.path) or {}
+    return None if "secret_id" in (found.get("data") or {}) else "it holds no secret_id"
+def write(path):
+    note = {"metadata": {"annotations": {"secret-rotator/check": "dry run"}}}
+    cluster.kube.merge_patch(path + "?dryRun=All", note)
+asks = {f"read {secret}": held, f"health of {DEV_ESO}": lambda: cluster.health(DEV_ESO)}
+asks |= {f"write {o}": lambda o=o: write(o.path) for o in (secret, DEV_ESO, DEV_SYNCED)}
+for _ in range(90):
+    left = {what: why for what, ask in asks.items() if (why := refused(ask))}
+    if not left:
+        break
+    time.sleep(10)
+print("all hold:" if not left else "NOT:", *(left.items() if left else asks), sep="\n")'
+```
+
+**Reading.**
+
+- `Guest(name='srvk8sdev', node='pve', vmid=919, status='stopped', uptime=0)`. `status='running'`:
+  somebody uses it, so leave it running at the end.
+- `all hold:` and five lines: the read of the Secret `external-secrets-prd/openbao-eso-approle`, the
+  health of `external-secrets-prd/deployment/external-secrets-prd`, and the write of the two and of
+  the ExternalSecret `ceph-csi-rbd-prd/csi-rbd-secret`.
+- `NOT:`, then a line for each that doesn't hold, with why. Don't enable the kind: `eso-dev`'s plan
+  would fail there and roll back each night.
+  - `HTTP 403`: dev's `edit` doesn't let the token do it.
+  - `HTTP 404: no such object` or `does not exist`: dev has it under another name than the kind
+    (`DEV_ESO` and `DEV_SYNCED` in SecretRotator's `kinds/approle/__init__.py`).
+  - `its Argo Application … does not exist`: the Deployment on dev carries Argo CD's tracking
+    annotation, and dev has no Argo CD, so its restart never counts as done.
+  - `HTTP 500` on the ExternalSecret: external-secrets' webhook doesn't answer.
+
+Then shut srvk8sdev down with the block **The shutdown** of [`ssh-key`](#ssh-key), unless it ran
+before. [`k8s-sa-token`](#k8s-sa-token) and [the Ceph kinds](#the-ceph-checks-on-dev) have a check
+on dev too: all of them can go in one start.
+
 ### First night
 
-It rotates `backup`, `eso` and `jenkins`, which have no stamp, and `iac/rotator-approle` once it is
-14 days old. `eso`'s plan restarts the external-secrets operator, and until it is back no
-ExternalSecret syncs. Nothing else restarts.
+It rotates `backup`, `eso`, `eso-dev` and `jenkins`, which have no stamp, and `iac/rotator-approle`
+once it is 14 days old. `eso`'s plan restarts the external-secrets operator, and until it is back no
+ExternalSecret syncs. `eso-dev`'s does the same on dev, with srvk8sdev started for it. Nothing else
+restarts.
 
 ```sh
 cd /work/Ansible && . scripts/rotator-agent.sh
 night | awk '/^(── |card: )/ {p = /^── approle plan of/} p'
-for r in jenkins backup eso; do printf '%s ' "$r"; bao list -format=json "auth/approle/role/$r/secret-id" </dev/null | jq length; done
+for r in jenkins backup eso eso-dev; do printf '%s ' "$r"; bao list -format=json "auth/approle/role/$r/secret-id" </dev/null | jq length; done
 k get clustersecretstores.external-secrets.io -o custom-columns='N:.metadata.name,R:.status.conditions[0].reason'
 srviac 'secret-rotator plan iac/rotator-approle' | grep 'plan of'
 ```
@@ -793,8 +873,12 @@ srviac 'secret-rotator plan iac/rotator-approle' | grep 'plan of'
 
 - Each plan ends in `rotated`, its mint's line in `expires <date>`. `iac-agent`'s and
   `openbao-admin`'s read `not started: it has an operator step, so the leaf is manual-due`.
-- `1` for each role: the old secret_id is destroyed.
+- `1` for each role: the old secret_id is destroyed. `eso` or `eso-dev` with more than one before the
+  night has as many as before.
 - `openbao-prd Valid`: external-secrets logs in with the new one.
+- Under `eso-dev`'s plan the sync on dev has its `✓`, which is the same proof there, and
+  `srvk8sdev shut down on pve`. `skipped: srvk8sdev did not answer within 15 min: …`: nothing
+  rotated, and the plan is due again the next night.
 - The rotator's own plan prints, so it logs in with the secret_id its leaf holds now.
 - `jenkins` is proved by the next build that reads a secret from OpenBao, any that ends green.
 
@@ -837,7 +921,9 @@ as `openbao-admin` itself, so for that one it takes the operator's recovery keys
 
 - `AppRole <role> has <n> secret_ids, and which one … holds cannot be read`: nothing was minted.
   Clean up as above.
-- Before the delivery, the undo destroys the new secret_id. `eso`'s delivery is undone too.
+- Before the delivery, the undo destroys the new secret_id. The delivery of `eso` and of `eso-dev` is
+  undone too: the Secret holds the old one again. If dev is gone by then, `eso-dev`'s rollback stops
+  there with both secret_ids alive, and a Retry goes on once dev is back.
 - After the delivery of `backup` or `jenkins` the plan isn't rolled back, since the rotator doesn't
   know the secret_id that was there. It stays stopped for
   `secret-rotator run rotator/approle/<role>`, and both secret_ids work until the last step. Mend
@@ -1889,8 +1975,8 @@ EOF
   `k8s.sa_token.delete` on prd, `kv.stamp`. It is due a year after its stamp.
 
 **The dev apiserver,** with srvk8sdev up. It is VM 919 on `pve` and off by default
-([`live-infra-access.md`](../live-infra-access.md)). The Ceph kinds have a check on it too: do both
-in one start. In the background:
+([`live-infra-access.md`](../live-infra-access.md)). [`approle`](#approle) and the Ceph kinds have a
+check on it too: do them in one start. In the background:
 
 ```sh
 ssh -o BatchMode=yes root@pve 'qm status 919; qm start 919'
@@ -1908,8 +1994,8 @@ create, read and delete Secrets in `kube-system`:
 
 ```sh
 cd /work/Ansible && . scripts/rotator-agent.sh
-check 'from secret_rotator.kinds.k8s_sa_token.reach import connect
-from secret_rotator.kinds.k8s_sa_token.tokens import access
+check 'from secret_rotator.devcluster import connect
+from secret_rotator.kubeconfig import access
 p = "eso/prd/kubecoder/prd/catalog#kubeconfig-dev-write"
 server, ca, token = access(val(p), "dev", p)
 kube = connect(token, server, ca)
@@ -2030,15 +2116,17 @@ alone. The kind is slice 052's. The procedure is also in
 
 ### Plan and check
 
-The plan, and the login and the sudo that each `ssh.set_password` tries first. It reaches the nodes
-by their short names, as `ansible`, and checks each host key against the homelab SSH host CA:
+The plan, and the login and the sudo that each `ssh.set_password` tries first. The nodes are the
+Ansible inventory's group `proxmox`, read when the plan is built. It reaches them by their short
+names, as `ansible`, and checks each host key against the homelab SSH host CA:
 
 ```sh
 cd /work/Ansible && . scripts/rotator-agent.sh
 iacsh <<'EOF'
 secret-rotator plan iac/proxmox
-check 'from secret_rotator.sshsteps import REACH, Ssh
-for node in ("pve", "pve1", "pve2"):
+check 'from secret_rotator.inventory import read
+from secret_rotator.sshsteps import REACH, Ssh
+for node in read().nodes():
     ran = Ssh().run(node, REACH, "")
     print(node, ran.code, ran.output.strip())'
 EOF
@@ -2050,8 +2138,9 @@ EOF
   the `kv.copy` to the KubeCoder catalog, its `eso.sync`, the `k8s.rollout` of
   `kubecoder-prd/deployment/kubecoder-controller`, a `you` line for the `operator.show`, `Store it
   in RoboForm (PVE root@pam)`, and `kv.stamp`. `cannot be built:`: stop and read it.
-- `pve 0`, `pve1 0` and `pve2 0`, as on 2026-12-31. Another code: the text after it says what
-  refused, and the plan would fail at that node before it changed anything there.
+- `pve 0`, `pve1 0` and `pve2 0`, as on 2026-12-31, a line for each node of the group. Another code:
+  the text after it says what refused, and the plan would fail at that node before it changed
+  anything there.
 
 ### First night
 
@@ -2233,6 +2322,170 @@ A server that doesn't come back Ready fails its rollout. At night the run rolls 
 leaf holds the old password again, and each server that was restarted restarts once more. In the UI
 the plan stops there, with Retry and Abort. Abort stays possible up to and with the Windows screen,
 and sets the old password back on every server.
+
+## `operator-password`
+
+One leaf, `rotator/operator-password#password`: the password of the operator's own Linux account,
+`pvginkel`, which `sudo` and a login on the console take. It is the same on 13 hosts, the Ansible
+inventory's group `operator_password`: pve, pve1, pve2, srviac, srvk8s1–4, srvvault1–3, srvk8sdev
+and wrkdev. A renewal sets one new password on all of them. The operator chooses it and types it, so
+it runs only by hand, every 365 days. srvk8sdev and wrkdev take it through their PVE node's guest
+agent: one that is off is started for it, and shut down again after. Nothing restarts. Slice 063.
+
+A renewal that fails sets back what the leaf holds. So the leaf has to hold the present password
+before the first one, and only the operator can enter it.
+
+### Prepare
+
+**The operator's**, once, in the dry-run week: they enter the present password in OpenBao, in the
+browser. No agent types, copies or reads it.
+
+1. They open https://secrets.home/ui/vault/secrets/kv/create?initialKey=rotator/operator-password
+   and log in. The path of the new secret reads `rotator/operator-password`.
+2. Under it they give one key, named `password`, and as its value the password that `sudo` takes on
+   the hosts today: one line of at most 511 bytes, without a line break at its end.
+3. They look at the value once more, with **show value** beside the field, and save it. **What a
+   wrong entry costs:** the rotator can't tell that the hosts take another password. A renewal that
+   fails sets the wrong one on every host that it had already changed. Their SSH key still logs them
+   in there, and the leaf shows which password `sudo` takes then.
+4. They report that it is stored, and nothing of the value. An entry that turns out wrong they
+   correct with a new version of the secret, at
+   https://secrets.home/ui/vault/secrets/kv/show/rotator/operator-password .
+
+**The agent's part, after it.** Without the leaf's entry the operator's screen has no renewal to
+start. In the dry-run week [the annotations of the new
+leaves](secret-rotator-go-live.md#the-annotations-of-the-new-leaves) write it, or section 6 of the
+go-live when the leaf was there before it. The name of the key first, then the entry, by itself or
+with those of the other new leaves:
+
+```sh
+cd /work/Ansible && . scripts/rotator-agent.sh
+bao read -format=json kv/subkeys/rotator/operator-password </dev/null | jq -c '.data.subkeys | keys'
+srviac 'secret-rotator annotate' > /tmp/annotate.txt
+grep -vE '^  ' /tmp/annotate.txt; grep -A 2 '^rotator/operator-password$' /tmp/annotate.txt
+```
+
+**Reading.**
+
+- `["password"]`. The kind takes no key of another name, and `annotate` then says `no kind in the
+  seed, no entry: rotator/operator-password#<name>`. The operator enters it again, as `password`.
+- `rotator/operator-password`, with `add     rotation_password={"kind":"operator-password",
+  "interval":"365d","activate":"none"}` on one line, then `set     max_versions=20  (was 0)`. Any
+  other leaf with a change: read what changed before you apply it.
+
+```sh
+cd /work/Ansible && . scripts/rotator-agent.sh
+srviac 'secret-rotator annotate --apply' | grep -E '^(patching|patched|created|stopped|cannot)'
+srviac 'secret-rotator annotate' | tail -n 1
+```
+
+**Reading:** `patched rotator/operator-password`, then `would patch (dry run; --apply writes) 0
+leaf(s), …`. Don't stamp the key: without a stamp the first renewal is due at once. The plan below
+now stands in the operator's screen.
+
+### Plan and check
+
+```sh
+cd /work/Ansible && . scripts/rotator-agent.sh
+srviac 'secret-rotator plan rotator/operator-password'
+```
+
+**Reading:** `operator-password plan of password · due: never rotated · type the new password`, the
+description, then these steps. `error: no leaf rotator/operator-password`: the operator has not
+entered it yet. `cannot be built:`: stop and read it.
+
+- `vm.start` for srvk8sdev and for wrkdev;
+- `operator_password.held`, `check that rotator/operator-password holds the present password`;
+- `operator_password.reach`, `check that the 13 hosts let the rotator in`;
+- the one `you` line, `operator.credential`. Nothing has changed on any host before it;
+- `operator_password.set_in_vm` for srvk8sdev and wrkdev, then `ssh.set_password` for the other
+  eleven;
+- `kv.write`, and the silent `kv.stamp`.
+
+**Each of the 13 answers.** This starts srvk8sdev and wrkdev when they are off, waits for their guest
+agents, and runs `true` on every host the way the password is set there: over SSH and `sudo`, on the
+two VMs through the guest agent. It changes nothing on them and reads nothing from OpenBao. Run it in
+the background:
+
+```sh
+cd /work/Ansible && . scripts/rotator-agent.sh
+check 'import time
+from secret_rotator.kinds.operator_password import USER, OperatorPassword
+from secret_rotator.kinds.operator_password.steps import SetInVm
+from secret_rotator.model import StepFailed
+from secret_rotator.sshsteps import Ssh, SshSetPassword
+from secret_rotator.vmsteps import Pve
+pve, held = Pve(), (USER, "rotator/operator-password", "password")
+hosts, vms = OperatorPassword().hosts()
+for vm in vms:
+    guest = pve.live(pve.find(vm))
+    print(guest, flush=True)
+    if guest.status != "running":
+        pve.start(guest)
+    for _ in range(90):
+        if pve.agent(guest) is None:
+            break
+        time.sleep(10)
+for host in hosts:
+    step = SetInVm(pve, host, *held) if host in vms else SshSetPassword(Ssh(), host, *held)
+    try:
+        step.reach()
+        print(host, "lets the rotator in", flush=True)
+    except StepFailed as e:
+        print(host, "NOT:", e.error, flush=True)'
+```
+
+**Reading.**
+
+- `Guest(name='srvk8sdev', …, status='stopped', uptime=0)` and `Guest(name='wrkdev', …,
+  status='running', uptime=…)`. Note which of them was `stopped`.
+- 13 lines `<host> lets the rotator in`, srvk8sdev and wrkdev among them. The plan makes the same
+  check, and stops there before it asks for anything.
+- `<host> NOT: …` says why: `ssh to <host> as ansible failed`, `sudo -n true on <host> exited …`,
+  or `qm guest exec <vmid> on <node> exited …`. Mend that host first.
+
+Shut down again what was `stopped`, with the block **The shutdown** of [`ssh-key`](#ssh-key). It has
+srvk8sdev's name: put wrkdev's there for wrkdev.
+
+### First night
+
+Nothing rotates: the plan has an operator step, so no night starts it. The key has no stamp, so the
+card and Telegram say ``Manual rotation of password at `rotator/operator-password` is due``.
+
+### The renewal, by hand
+
+**The operator's**, all of it, in [their screen](#the-operators-screen). They open the plan of
+`rotator/operator-password` and start it. It starts a VM that is off, checks the leaf and the 13
+hosts, and then asks for the new password, once, in a masked field. They choose one that they can
+type on a console, and put it in RoboForm too: it is their way in when OpenBao is down. The plan sets
+it on every host and writes the leaf last. They report that the box reads `done`, and that `sudo` on
+one of the hosts takes the new password.
+
+The agent then reads:
+
+```sh
+cd /work/Ansible && . scripts/rotator-agent.sh
+srviac 'secret-rotator plan rotator/operator-password' | grep 'plan of'
+bao kv metadata get -mount=kv -format=json rotator/operator-password </dev/null | jq .data.current_version
+ssh -o BatchMode=yes ansible@pve 'sudo qm status 919'
+```
+
+**Reading:** the plan due in a year, one version more than before, and `status: stopped`, unless
+srvk8sdev ran before.
+
+### When it fails
+
+The plan stops where it failed, with Retry and Abort.
+
+- **Before it asked,** no host has changed. `… holds no password`, `… holds the marker text, not a
+  password` or `what … holds is empty or more than one line, which chpasswd refuses` each end in
+  `Enter pvginkel's present password there first`: the operator corrects the leaf, as in Prepare,
+  and presses Retry. A host that doesn't answer or refuses the login is named with why, every one of
+  them at once.
+- **After it,** Abort sets the password that the leaf held before on each host that was changed, and
+  leaves the others alone. A host that is down by then stops the rollback there, and Retry goes on
+  once it is back.
+- `srvk8sdev is not shut down: …`: as for [`ssh-key`](#ssh-key), when it fails.
 
 ## `step-ca-password`
 
@@ -2786,9 +3039,9 @@ from secret_rotator.kinds.cephx import SITES as CEPHX
 from secret_rotator.kinds.cephx.ceph import Ceph
 from secret_rotator.kinds.rgw_admin import SITES as RGW
 from secret_rotator.kinds.rgw_admin.rgw import Gateway
-from secret_rotator.kinds.k8s_sa_token.reach import Dev, connect
+from secret_rotator.devcluster import Dev, connect
 pve = Pve()
-guest = pve.find("srvk8sdev")
+guest = pve.live(pve.find("srvk8sdev"))
 print(guest, flush=True)
 if guest.status != "running":
     pve.start(guest)
@@ -2858,7 +3111,7 @@ cd /work/Ansible && . scripts/rotator-agent.sh
 check 'import datetime, types
 from secret_rotator.cluster import Cluster, Ref
 from secret_rotator.k8ssteps import EsoSync
-from secret_rotator.kinds.k8s_sa_token.reach import Dev, connect
+from secret_rotator.devcluster import Dev, connect
 ctx = types.SimpleNamespace(bao=bao, now=datetime.datetime.now(datetime.UTC), progress=print)
 es = Ref("ceph-csi-rbd-prd", "csi-rbd-secret-user")
 print(es, EsoSync(Cluster(Dev(connect).kube(bao)), es).run(ctx))'
@@ -2886,8 +3139,9 @@ sessions](#the-monitors-sessions), [the import](#the-import), [RGW's admin API](
 cd /work/Ansible && . scripts/rotator-agent.sh
 check 'from secret_rotator.vmsteps import Pve
 pve = Pve()
-pve.shutdown(pve.find("srvk8sdev"))
-print(pve.find("srvk8sdev"))'
+guest = pve.find("srvk8sdev")
+pve.shutdown(guest)
+print(pve.live(guest))'
 ```
 
 **Reading:** within 5 minutes, `Guest(name='srvk8sdev', node='pve', vmid=919, status='stopped',

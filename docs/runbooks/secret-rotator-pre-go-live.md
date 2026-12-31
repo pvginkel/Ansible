@@ -602,9 +602,38 @@ E
 
 ## 5. The counts and lists, and the seed kept still
 
-**Waits on** section 3, and on every other change to the seed that is under way. The runbooks
-hold numbers and lists taken from SecretRotator's seed. They are derived again from the seed that
-`prd` carries. Everything here reads names and versions only.
+**Waits on** section 3, on every other change to the seed that is under way, and on the deletes that
+[this check](#what-has-to-be-out-of-openbao-first) shows. The runbooks hold numbers and lists taken
+from SecretRotator's seed. They are derived again from the seed that `prd` carries. Everything here
+reads names and versions only.
+
+### What has to be out of OpenBao first
+
+Slice 063 took two leaves out of the seed, the ping URL of the alerts' heartbeat and an MQTT login that
+nothing uses, and six keys with Telegram chat ids. Alertmanager has the URL in its own settings now,
+and each app its chat ids. All of it is deleted from OpenBao once that is live. Counted before, the two
+leaves would come back into the seed. The go-live's apply would give a chat id its leaf's default, which
+is `random` on the registrations, and a night would then overwrite it.
+
+```sh
+cd /work/Ansible && . scripts/rotator-agent.sh
+for l in eso/prd/prometheus/prd/healthchecks jenkins/iot-mqtt; do bao kv metadata get -mount=kv $l </dev/null 2>&1 | head -n 1; done
+for l in newsfilter/prd/telegram telegram-mcp/prd/telegram prometheus/prd/telegram notifications/prd/registrations; do
+  echo "$l $(bao read -format=json kv/subkeys/eso/prd/$l </dev/null | jq -c '.data.subkeys | keys')"; done
+```
+
+**Reading:** `No value found at kv/metadata/<leaf>` twice, then the names of the keys of four leaves,
+none with `chat` in it. A leaf or a key that is still there is deleted first. The operator agreed to
+that on 2026-12-31, and the steps, with the last look that nothing reads it, are in slice 063's
+close-out report.
+
+**Three keys may still be there,** and nothing waits for them: `age_public_key` of `iac/tf-backend`, and
+`tf-backend-age-public-key` of `eso/prd/kubecoder/prd/catalog` and `eso/prd/kubecoder/dev/catalog`. They
+are no secrets, the seed doesn't have them, and they leave after a promotion of KubeCoder. The counts
+below then have them among the `manual` keys. [Section 6 of the
+go-live](secret-rotator-go-live.md#6--the-annotations-and-the-first-stamps) expects them.
+
+### The counts
 
 **The seed and the store:**
 
@@ -660,7 +689,9 @@ cexec iac poetry run python /dev/shm/seed/count.py
 - No line from `git diff`: the checkout is what `prd` carries. Else `git pull` first.
 - The hash and time of the seed's last change.
 - The seed's leaves, its markers by tier, the automatic leaves, and the keys and leaves of each
-  kind. `never` counts the keys at that interval, whatever their kind.
+  kind. `never` counts the keys at that interval, whatever their kind. The seed that slice 063 left
+  has 282 keys in 174 leaves. For a leaf that is there the block counts the keys OpenBao holds, so the
+  three above come on top while they are there.
 - `absent from the store`: seed leaves that are not there yet. Section 6 of the go-live patches
   every leaf of the seed but those still absent then. Sections 1 to 5 of the go-live store some of
   them first.

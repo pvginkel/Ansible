@@ -872,9 +872,9 @@ grep '^!' list.txt; ls /work/SecretRotator/src/secret_rotator/kinds/manual/types
 ```
 
 **Reading:** `list.txt`, a line `<kind> | <leaf> | <keys> | <never> | <tool or you> | <restarts>`
-per plan, then the notes. `you` is a plan with a step of the operator's. A `!` line is a plan that
-can't be built. One is by design, `rotator/approle/eso-dev`, whose secret_id never rotates. Mend any
-other before the review.
+per plan, then the notes. `you` is a plan with a step of the operator's. The restart of
+`rotator/approle/eso-dev` is on the dev cluster, the others on prd. A `!` line is a plan that can't
+be built: mend it before the review.
 
 From it, make one document for the operator, registered with Pilot and never committed here, since
 the notes name accounts:
@@ -901,7 +901,7 @@ Every leaf is rotated once. The order keeps a mistake small and the restarts tog
 | c | Apps with a restart of their own | One app at a time, Healthy before the next. |
 | d | What many use: Keycloak, `keycloak-dev` before `keycloak-prd`; Elasticsearch; the registry; Argo CD; External Secrets; storage and media | At a moment at which little runs. |
 | e | Every line with `kubecoder-controller` | Back to back, at a moment the operator gives: each restarts the running environments that hold the value. |
-| f | The hosts: `ssh-key`, `pve-root-password`, `step-ca-password`, the bootstrap tier, the Ceph kinds | The operator is there, with RoboForm. |
+| f | The hosts: `ssh-key`, `pve-root-password`, `operator-password`, `step-ca-password`, the bootstrap tier, the Ceph kinds | The operator is there, with RoboForm. |
 | g | Pilot: Pilot dev at its quiet moment, then production's, with one promotion for all that need one | Production's Pilot is touched last. |
 
 - A leaf with several plans can stand in several parts. A line that fits two parts goes into the

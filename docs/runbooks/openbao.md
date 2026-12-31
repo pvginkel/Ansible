@@ -755,7 +755,16 @@ itself: its kind in the leaf's catalog row, an entry of its own in
 the seed, its name in `store-keys.json`, and the apply. The entry
 goes under the leaf's `keys:` and names the key's `kind`, whatever
 the leaf's default is. A key a person writes is `manual`, or `none`
-when nothing is to rotate it, such as a username or a chat id.
+for a user name or a client id.
+
+**OpenBao keeps no other value that is no secret.** A user name or a
+client id stands there beside its secret. A chat id, a URL, a public
+key or any other such value goes into the settings of the app that
+reads it. SecretRotator's tests refuse `none` on every other key but
+the rotator's own `role_id`. They go by the key's name: `user`,
+`username`, `client_id` or `client-id`, alone or after a `-` or a
+`_`, as in `admin-user`. A copy goes by the name of the key it
+copies. So a user name gets a key named that way.
 
 Without that entry the leaf's default decides what the key gets, at
 the next `annotate --apply`, even one run for another leaf. Both the

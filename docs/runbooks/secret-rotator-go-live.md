@@ -38,8 +38,9 @@ writes, and passing a secret from one place to another unseen. Ansible's `CLAUDE
 rules for all other work.
 
 **The operator's** steps carry that mark, with what they do and what they report. In this runbook
-there is none left that must be done: their sitting of 2026-12-31 made the tokens and the Keycloak
-clients. Theirs again are a token that turns out wrong (sections 4 and 5), the few steps marked in
+one is left that must be done, their entry of a password in [the dry-run
+week](#the-dry-run-week): their sitting of 2026-12-31 made the tokens and the Keycloak clients.
+Theirs again are a token that turns out wrong (sections 4 and 5), the few steps marked in
 the other three runbooks, and always the promotion of KubeCoder: only the operator runs
 `KubeCoder/Promote-PRD`.
 
@@ -52,7 +53,8 @@ itself. One question covers all that is due at that moment:
 - a kind that goes on: what it ends at its rotations, every time from then on. The operator's answer
   to https://pilot.ginbov.nl/projects/secret-rotation/project/blocks/D4 covers it: sixteen of the 21
   switches go on after a clean night without a question, and five are asked first
-  ([§ The order](#the-order)).
+  ([§ The order](#the-order)). `operator-password` came after that answer. It isn't asked first: no
+  night starts its plan, so switching it on ends nothing.
 
 ## How an agent runs a step
 
@@ -339,12 +341,15 @@ to the group. They store the token with `scripts/rotator-token.py telegram` and 
 publishes the group's chat id for good. The id alone lets nobody read or post: that takes the token of
 a bot in the group.
 
-Alertmanager's bot posts in the same group, so its leaf holds the chat's id, in a key that is no
-secret. It goes into the switches as `telegram_chat_id`. This edit shows nothing of it:
+Alertmanager posts in the same group, so its settings hold the chat's id: `chat_id` of the receiver
+`telegram-direct` in PlatformAddOnsDeploy's `prometheus/config/prd/values.yaml`, a private
+repository. The check above took it from there too. It goes into the switches as `telegram_chat_id`.
+This edit shows nothing of it:
 
 ```sh
-cd /work/Ansible && . scripts/rotator-agent.sh
-id=$(bao kv get -mount=kv -field=chat_id eso/prd/prometheus/prd/telegram </dev/null)
+git -C /work/PlatformAddOnsDeploy pull -q --ff-only
+id=$(yq -r '.alertmanager.config.receivers[] | select(.name == "telegram-direct") | .telegram_configs[0].chat_id' \
+  /work/PlatformAddOnsDeploy/prometheus/config/prd/values.yaml)
 cd /work/SecretRotator && git pull -q --ff-only && [[ $id =~ ^-[0-9]+$ ]] \
   && sed -i "s/^telegram_chat_id: .*/telegram_chat_id: $id/" src/secret_rotator/switches.yaml \
   && sed -i "/^def test_the_packaged_switches/,/^    )/s/telegram_chat_id=.*,/telegram_chat_id=$id,/" tests/test_switches.py
@@ -559,11 +564,13 @@ It lists each leaf it would write, then under it one line per write:
   `…/homelab-dev`, `rotator/github`, `rotator/youtrack-token/credentials`,
   `rotator/terraform/credentials` and `rotator/ssh-key/credentials`. Each is one more leaf to patch and
   one fewer absent.
-- `absent from the store` names a seed leaf the store lacks. Two are expected, stored in the dry-run
+- `absent from the store` names a seed leaf the store lacks. Three are expected, stored in the dry-run
   week: `eso/prd/infra-statistics/prd/jenkins`, by [`jenkins-token`](secret-rotator-kinds.md#jenkins-token)'s
-  preparation, and `rotator/oidc-auth-client`, by
-  [`keycloak-client`](secret-rotator-kinds.md#keycloak-client)'s. A leaf of sections 1 to 5 among them:
-  finish that section first.
+  preparation, `rotator/oidc-auth-client`, by [`keycloak-client`](secret-rotator-kinds.md#keycloak-client)'s,
+  and `rotator/operator-password`, which the operator enters
+  ([`operator-password`](secret-rotator-kinds.md#operator-password)). If they entered it already, it isn't
+  absent, and this section's apply writes its entry. A leaf of sections 1 to 5 among them: finish that
+  section first.
 - `not in the seed` names a leaf the seed does not cover. The apply leaves it whole, old keys included,
   and the audit reports it until the seed covers it ([`openbao.md`](openbao.md#a-new-leaf)). On
   2026-11-27 the store held four, the last line's: `eso/prd/pilot/dev/kubecoder`,
@@ -574,7 +581,8 @@ It lists each leaf it would write, then under it one line per write:
   the leaf lacks, which gets no entry.
 - `takes the leaf's default <kind>: <leaf>#<key>` names a key without an entry of its own in the seed,
   which the apply gives its leaf's kind. Seven keys are meant to have it, and every later `annotate`
-  names them again, with `--apply` too: [`openbao.md`](openbao.md#a-new-leaf) lists them. Another key
+  names them again, with `--apply` too: [`openbao.md`](openbao.md#a-new-leaf) lists them. Up to three
+  more can have it for a while, all three `manual`: the Terraform states' public key, below. Another key
   needs its entry in the seed before the apply: with the kind `random`, the nightly run would overwrite
   its value.
 - W1 is not done when jenkins-mcp's leaf reads `takes the leaf's default random:
@@ -603,6 +611,27 @@ srviac 'secret-rotator annotate' | tail -n 1
   leaves; <n> unchanged, …`.
 - `stopped at <leaf>: …` ends the apply partway, with exit 1. The leaves before it are written. Run the
   apply again once its cause is gone: those leaves then read unchanged.
+
+**The Terraform states' public key.** The public half of the key that every Terraform state is encrypted
+to is no secret, and the seed doesn't have it. OpenBao holds it in three places until a promotion of
+KubeCoder has given production's Terraform service the key in its settings. Until then every `annotate`
+has these lines, after the apply too:
+
+```
+takes the leaf's default manual: eso/prd/kubecoder/dev/catalog#tf-backend-age-public-key
+takes the leaf's default manual: eso/prd/kubecoder/prd/catalog#tf-backend-age-public-key
+takes the leaf's default manual: iac/tf-backend#age_public_key
+```
+
+- **They are harmless, and nothing of the go-live waits for them.** They are `manual`, so no night renews
+  them, and the audit has no finding on them. The one of the dev catalog is due every 14 days, the other
+  two every 365, and none has a note.
+- **Nobody renews them.** Once `manual` is on, the card, Telegram and the operator's screen have them among
+  the manual rotations that are due. Leave those lines alone: production's KubeCoder encrypts the states
+  with its copy until that promotion, and a state encrypted to another key can't be read back.
+- **Once they are out of OpenBao, the apply runs once more.** Until it has, the audit reports the entry of
+  each as `stale`. It removes `rotation_age_public_key` from the one leaf and
+  `rotation_tf-backend-age-public-key` from the other two, and the lines above are gone.
 
 **The stamps.** A key without a stamp is due at once. Stamp every key that sections 1 to 5 and the
 operator's sitting wrote, each with the date of its value, so that none is due on the day it was made. A
@@ -802,17 +831,20 @@ check" of the kind's section in [`secret-rotator-kinds.md`](secret-rotator-kinds
 2. [`jenkins-token`](secret-rotator-kinds.md#jenkins-token): infra-statistics' own token leaf.
 3. [`keycloak-client`](secret-rotator-kinds.md#keycloak-client): its two logins, and OpenBao's OIDC client
    secret.
-4. [The annotations of the new leaves](#the-annotations-of-the-new-leaves), below.
-5. Every other kind of [§ The order](#the-order), top to bottom: its plan and its check.
-6. [The Ceph kinds](secret-rotator-kinds.md#the-ceph-checks), prd's checks, then dev's with srvk8sdev up.
+4. [`operator-password`](secret-rotator-kinds.md#operator-password): **the operator's** entry of their
+   present password in OpenBao. No renewal of it can start before.
+5. [The annotations of the new leaves](#the-annotations-of-the-new-leaves), below.
+6. Every other kind of [§ The order](#the-order), top to bottom: its plan and its check.
+7. [The Ceph kinds](secret-rotator-kinds.md#the-ceph-checks), prd's checks, then dev's with srvk8sdev up.
 
 A check that fails is mended in this week, or its kind doesn't go on when its turn comes.
 
 ### The annotations of the new leaves
 
-Preparations 2 and 3 store `eso/prd/infra-statistics/prd/jenkins` and `rotator/oidc-auth-client`. Until
-this apply, the audit and the nightly card report their keys as `rotation_<key>: missing`, which touches
-no enabled kind:
+Preparations 2 to 4 store `eso/prd/infra-statistics/prd/jenkins`, `rotator/oidc-auth-client` and
+`rotator/operator-password`. Until this apply, the audit and the nightly card report their keys as
+`rotation_<key>: missing`, which touches no enabled kind. It doesn't wait for the operator: a leaf that
+comes later has the apply run once more.
 
 ```sh
 cd /work/Ansible && . scripts/rotator-agent.sh
@@ -821,24 +853,30 @@ srviac 'secret-rotator annotate' > /tmp/annotate.txt; grep -vE '^  ' /tmp/annota
 
 **Reading.**
 
-- The two leaves alone, each with an `add` per key and `set     max_versions=20  (was 0)`, and no
-  `change`, `remove` or `create`. Another leaf is one whose entry in the seed changed since section 6:
-  read what changed before you apply it.
+- The three leaves alone, each with an `add` per key and `set     max_versions=20  (was 0)`, and no
+  `change`, `remove` or `create`. `rotator/operator-password` isn't among them when section 6's apply
+  covered it, and reads `absent from the store` while the operator hasn't entered it. Another leaf is one
+  whose entry in the seed changed since section 6: read what changed before you apply it.
 - No `cannot write:`, `no kind in the seed` or `named in the seed, not held by the leaf` line, and of
-  `takes the leaf's default` only section 6's seven.
+  `takes the leaf's default` only section 6's: the seven, and the Terraform states' public key where it is
+  still in OpenBao. `no kind in the seed, no entry: rotator/operator-password#<name>`: the operator gave
+  the key another name than `password`, and enters it again.
 
 ```sh
 cd /work/Ansible && . scripts/rotator-agent.sh
 srviac 'secret-rotator annotate --apply' | grep -E '^(patching|patched|created|stopped|cannot)'
 srviac 'secret-rotator annotate' | tail -n 1
 srviac 'secret-rotator audit' | grep -E '^(rotator/|iac/rotator-|eso/prd/infra-statistics/prd/jenkins)'
+srviac 'secret-rotator plan rotator/operator-password' | grep 'plan of'
 ```
 
 **Reading:** one `patched <leaf>` line per leaf. The dry run after it reads `would patch (dry run; --apply
-writes) 0 leaf(s), …`. The audit names none of these leaves.
+writes) 0 leaf(s), …`. The audit names none of these leaves. Last, `operator-password plan of password ·
+due: never rotated · type the new password`: the renewal is in the operator's screen now.
 
-Neither is stamped. Both carry an existing credential over, so each falls due at once when its kind goes
-on, and its first rotation replaces the credential.
+None is stamped. Each carries an existing credential over, so it falls due at once when its kind goes on,
+and its first rotation replaces the credential. That of `rotator/operator-password` is the operator's, by
+hand.
 
 ## Going live
 
@@ -875,7 +913,7 @@ One kind goes on per commit and per night, each after a clean night, by design r
 | next | `approle` | | [`approle`](secret-rotator-kinds.md#approle) |
 | 5 nights | `keycloak-client`, `cnpg-role`, `jenkins-token`, `jenkins-job-token`, `grafana-admin` | | a section each, from [`keycloak-client`](secret-rotator-kinds.md#keycloak-client) |
 | 7 nights | `youtrack-token`, `github-webhook-secret`, `home-assistant-token`, `google-sa-key`, `elastic-user`, `kubecoder-client`, `k8s-sa-token` | `kubecoder-client` | a section each, from [`youtrack-token`](secret-rotator-kinds.md#youtrack-token) |
-| 3 nights | `pve-root-password`, `samba-user`, `step-ca-password` | | a section each, from [`pve-root-password`](secret-rotator-kinds.md#pve-root-password) |
+| 4 nights | `pve-root-password`, `samba-user`, `operator-password`, `step-ca-password` | | a section each, from [`pve-root-password`](secret-rotator-kinds.md#pve-root-password) |
 | next | `terraform` | yes | [`terraform`](secret-rotator-kinds.md#terraform) |
 | 2 nights | `rgw-admin`, `cephx` | both | [`rgw-admin`](secret-rotator-kinds.md#rgw-admin), [`cephx`](secret-rotator-kinds.md#cephx) |
 
