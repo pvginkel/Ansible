@@ -235,7 +235,31 @@ the leaf before NotificationsDeploy's push.
    The sender reaches the bridge in-cluster at
    `http://notification-bridge.notifications-prd.svc:8090`.
 4. **The catalog.** The `registrations` row gains the new keys, the sender's leaf row the copy,
-   and SecretRotator's seed both ([openbao.md § A new leaf](openbao.md#a-new-leaf)).
+   and SecretRotator's seed both ([openbao.md § A new leaf](openbao.md#a-new-leaf)). In the seed,
+   each new key of a leaf that exists, `registrations` among them, gets an entry of its own under
+   the leaf's `keys:`, which names its kind:
+
+   | Key | Kind |
+   |---|---|
+   | `<registration>-token`, which the sender's leaf copies | `random` |
+   | `<registration>-token`, which a person pastes into the sender | `manual`, with `args` `{"type":"notification-bridge-token"}`, `interval` `365d` and its own `notes` |
+   | `<registration>-telegram-bot-token`, copied from the bot's own leaf | `copy:eso/prd/<bot's leaf>#<key>` |
+   | `<registration>-telegram-bot-token`, which no other leaf holds | `manual`, with `args` `{"type":"telegram-bot-token"}`, `interval` `365d` and its own `notes` |
+   | `<registration>-telegram-chat-ids` | `none` |
+   | The copy in the sender's leaf | `copy:eso/prd/notifications/prd/registrations#<registration>-token` |
+
+   Without its entry a key of `registrations` takes the leaf's default, `random`, at the next
+   `secret-rotator annotate --apply`, and the nightly run then overwrites it with a generated
+   token. The bridge is left without the bot's token or the chat ids, or refuses the token a person
+   pasted. `annotate` names such a key, in the dry run and with `--apply`:
+
+   ```
+   takes the leaf's default random: eso/prd/notifications/prd/registrations#<key>
+   ```
+
+   Five older tokens have no entry of their own, are `random` as they should be, and have this line
+   at every run: `alertmanager-token`, `jenkins-token`, `kerstdiner-token`, `kubecoder-dev-token`
+   and `kubecoder-token`. Any other key of the leaf that it names needs its entry.
 5. **The icon**: a 128-pixel square PNG in NotificationsDeploy `chart/files/icons/`. The render
    test holds the icons' total under 190,000 bytes.
 6. **The values entry** in NotificationsDeploy `config/prd/values.yaml`: the registration under

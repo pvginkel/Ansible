@@ -617,14 +617,16 @@ when it creates the key's entry.
 **The run state** is not on a secret leaf. It is the rotator's own
 leaf, `kv/rotator/state`, one JSON object per secret leaf: each
 scheduled key's rotation stamp (the date it was last rotated), the
-leaf's status, last run, last error, consumers and backoff. The
-rotator writes it, by check-and-set. A key is due at its stamp plus
-its interval, or 7 days before its `expires_at` when that comes
-first; a key with no stamp is due at once. A rotation stamps exactly
-the keys it rotated. A key that is a copy or `none` carries no
-stamp: a copy is written with its primary. A plan in flight is its
-staging leaf, `kv/rotator/staging/<kind>/<leaf>`, which lasts until
-the plan is stamped or rolled back.
+leaf's status, last run, last error, consumers and backoff. Beside
+them, under `vm:<PVE name>`, it holds a record of each VM a plan
+started and could not shut down: since when, and why the last try
+failed. The rotator writes the leaf by check-and-set. A key is due at
+its stamp plus its interval, or 7 days before its `expires_at` when
+that comes first; a key with no stamp is due at once. A rotation
+stamps exactly the keys it rotated. A key that is a copy or `none`
+carries no stamp: a copy is written with its primary. A plan in
+flight is its staging leaf, `kv/rotator/staging/<kind>/<leaf>`, which
+lasts until the plan is stamped or rolled back.
 
 A key whose value was written outside a rotation gets its stamp from
 `secret-rotator stamp`, after the `bao kv put` of the value (an
@@ -646,11 +648,12 @@ Never use `bao kv metadata put` here. It replaces the leaf's whole
 custom metadata, so the leaf loses its entries.
 
 Inspect one leaf with `secret-rotator plan <leaf>`, which says when
-each key falls due, or the stamps in bulk:
+each key falls due, or the stamps in bulk, without the VM records:
 
 ```
 bao kv get -mount=kv -format=json rotator/state \
-  | jq '.data.data | map_values(fromjson | .stamps // {})'
+  | jq '.data.data | with_entries(select(.key | startswith("vm:") | not))
+      | map_values(fromjson | .stamps // {})'
 ```
 
 At go-live no key had a stamp, the values exposed during the
@@ -677,14 +680,61 @@ A leaf written to the store also needs:
    the go-live's own apply (§6) then writes the new leaf's entries
    with every other seed leaf's.
 
+**A key added to an existing leaf** needs the same, but for the leaf
+itself: its kind in the leaf's catalog row, an entry of its own in
+the seed, its name in `store-keys.json`, and the apply. The entry
+goes under the leaf's `keys:` and names the key's `kind`, whatever
+the leaf's default is. A key a person writes is `manual`, or `none`
+when nothing is to rotate it, such as a username or a chat id.
+
+Without that entry the leaf's default decides what the key gets, at
+the next `annotate --apply`, even one run for another leaf. Both the
+dry run and `--apply` print what that is:
+
+- **The default takes any key** (`random`, `manual`, `external`, a
+  copy or `none`). The new key gets an entry of that kind, and the
+  audit then finds nothing wrong. With `random` the nightly run
+  overwrites the value; with a copy, the primary's next rotation
+  does. The line is:
+
+  ```
+  takes the leaf's default random: <leaf>#<key>
+  ```
+
+  Seven keys are meant to take their leaf's default and have this
+  line at every run: five tokens of the notification registrations
+  ([`notifications.md`](notifications.md#adding-a-registration),
+  step 4) and the `bearer-token` of jenkins-mcp and of trello-mcp.
+  Any other key it names needs an entry of its own. That includes
+  the key that was the leaf's only one until now: it had no line
+  while it was alone.
+- **The default is bound to one key or to named keys** (every other
+  kind). The new key gets no entry, so the audit goes on reporting it
+  as missing, and it does not rotate. The line is:
+
+  ```
+  no kind in the seed, no entry: <leaf>#<key>
+  ```
+
+  `keycloak-client`, `cnpg-role` and `elastic-user` are bound to
+  named keys, which keep their entries. The other kinds are bound to
+  one key, and a key takes such a default only while it is the leaf's
+  single one without a kind in the seed. A key that had it that way
+  loses it as the new one joins: the line names both, the apply
+  removes the old key's entry, the audit reports both as missing, and
+  neither rotates until the seed names the new key's kind.
+
+In both cases SecretRotator's tests are red as well, from when
+`store-keys.json` has the key until the seed has the entry.
+
 A key at interval `never`, or of kind `external`, joins a list
 SecretRotator's tests pin to a ruling of the design (R84 for `never`,
 R82 for `external`): adding one amends that ruling's list and the
 test with it.
 
-Until the apply has run, the audit reports each of the leaf's keys as
-`rotation_<key>: missing`. Its keys have no stamp, so they are due
-at once: stamp a freshly minted value with today's date, as above,
+Until the apply has run, the audit reports each new key as
+`rotation_<key>: missing`. A new key has no stamp, so it is due at
+once: stamp a freshly minted value with today's date, as above,
 unless it should rotate at the next run.
 
 A key's `notes` are freeform context in its entry — what consumer it
