@@ -137,12 +137,12 @@ def jenkins(token):
     print("  Jenkins: logged in as admin")
     account = fetch(f"{JENKINS}/user/admin/security/", basic, page=True)[1]
     cards = account.split('class="token-card ')[1:]
-    mine = [c for c in cards if re.search(r'token-name">\s*secret-rotator\s*<', c)]
+    mine = [c for c in cards if re.search(r'token-name">\s*secret[- ]rotator\s*<', c, re.I)]
     if len(mine) != 1:
-        raise Refused(f"the account has {len(mine)} tokens named secret-rotator, not one")
+        raise Refused(f"the account has {len(mine)} tokens named Secret Rotator, not one")
     if "This token does not expire" not in mine[0]:
         raise Refused("it expires: revoke it, and make it again with No Expiration")
-    print("  Jenkins: its token secret-rotator does not expire")
+    print("  Jenkins: its token Secret Rotator does not expire")
 
 
 def youtrack_token(token, login):
@@ -202,30 +202,14 @@ def github_login(token):
     print(f"  GitHub: a token of {OWNER}, which ends: {ends}")
 
 
-def github_settle(token, wrong, beyond):
+def github_settle(token, wrong, beyond=None):
     """Raises what the token's page still has to change. beyond is a private repository the token
     has no business in."""
-    if github(token, f"repos/{OWNER}/{beyond}")[0] == 200:
+    if beyond and github(token, f"repos/{OWNER}/{beyond}")[0] == 200:
         wrong.append(f"it reaches {beyond} too: select only the repositories it needs")
     if wrong:
         fix = "\n    correct it with Edit on the token's page, never Regenerate, then use --check"
         raise Owed("".join(f"\n    {line}" for line in wrong) + fix)
-
-
-def github_contents(token, repos, beyond):
-    github_login(token)
-    wrong = []
-    for repo in repos:
-        status = github(token, f"repos/{OWNER}/{repo}/git/blobs", "POST")[0]
-        if status == 422:
-            print(f"  GitHub: it can write to {repo}")
-        elif status == 404:
-            wrong.append(f"{repo} is not among its repositories")
-        elif status == 403:
-            wrong.append(f"{repo}: not among its repositories, or Contents is not read and write")
-        else:
-            wrong.append(f"{repo}: GitHub answers HTTP {status}")
-    github_settle(token, wrong, beyond)
 
 
 def github_webhooks(token):
@@ -245,18 +229,62 @@ def github_webhooks(token):
 
 
 def github_deploy(token):
-    github_contents(token, DEPLOY_REPOS, "Fieldnotes")
+    """This one has every repository, so that a new Deploy repository needs no change to it."""
+    github_login(token)
+    repo = f"repos/{OWNER}/Fieldnotes"  # private, and on no list of Deploy repositories
+    status = github(token, f"{repo}/git/blobs", "POST")[0]
+    if status == 404:
+        github_settle(token, ["it is limited to a list: give it access to All repositories"])
+    wrong = []
+    if status == 422:
+        print("  GitHub: it is limited to no list: it can write to Fieldnotes too")
+    else:
+        wrong.append(f"Contents is not read and write (HTTP {status})")
+    reads = {name: f"{repo}/{path}" for name, path in REPO_READS.items()} | ACCOUNT_READS
+    more = [name for name, path in reads.items() if github(token, path)[0] != 403]
+    if more:
+        wrong.append(f"it has more permissions than Contents, take them off: {', '.join(more)}")
+    else:
+        print("  GitHub: it has none of the other permissions that GitHub shows")
+    github_settle(token, wrong)
 
 
 def github_ansible(token):
-    github_contents(token, ["Ansible"], "DnsmasqDeploy")
+    github_login(token)
+    status = github(token, f"repos/{OWNER}/Ansible/git/blobs", "POST")[0]
+    wrong = []
+    if status == 422:
+        print("  GitHub: it can write to Ansible")
+    elif status == 404:
+        wrong.append("Ansible is not among its repositories")
+    elif status == 403:
+        wrong.append("Ansible: not among its repositories, or Contents is not read and write")
+    else:
+        wrong.append(f"Ansible: GitHub answers HTTP {status}")
+    github_settle(token, wrong, "DnsmasqDeploy")
 
 
-DEPLOY_REPOS = [
-    "ElectronicsInventoryDeploy", "IotDeploy", "HomelabAppsDeploy", "DnsmasqDeploy",
-    "FieldnotesDeploy", "Zigbee2mqttDeploy", "KerstDinerDeploy", "PlatformAddOnsDeploy",
-    "PilotDeploy", "RecipeImportDeploy", "3DHouseDeploy", "KubeCoderDeploy",
-]
+# By permission, a read that GitHub answers 403 without it, tried on 2026-12-31. It shows no
+# permission that only writes, Workflows among them, nor that of a feature Fieldnotes has off:
+# Code scanning alerts, Dependabot alerts, Environments, security advisories.
+REPO_READS = {
+    "Actions": "actions/runs", "Administration": "keys", "Agent secrets": "agents/secrets",
+    "Agent variables": "agents/variables", "Attestations": f"attestations/sha256:{'0' * 64}",
+    "Code quality": "code-quality/findings", "Codespaces": "codespaces",
+    "Codespaces metadata": "codespaces/machines", "Codespaces secrets": "codespaces/secrets",
+    "Commit statuses": "commits/main/statuses",
+    "Copilot agent settings": "copilot/cloud-agent/configuration",
+    "Dependabot secrets": "dependabot/secrets", "Deployments": "deployments", "Issues": "issues",
+    "Pages": "pages", "Pull requests": "pulls",
+    "Secret scanning alerts": "secret-scanning/alerts", "Secrets": "actions/secrets",
+    "Variables": "actions/variables", "Webhooks": "hooks",
+}
+ACCOUNT_READS = {
+    "Block another user": "user/blocks", "Codespaces user secrets": "user/codespaces/secrets",
+    "Email addresses": "user/emails", "Followers": "user/followers", "GPG keys": "user/gpg_keys",
+    "Git SSH keys": "user/keys", "Interaction limits": "user/interaction-limits",
+    "Plan": f"users/{OWNER}/settings/billing/usage", "SSH signing keys": "user/ssh_signing_keys",
+}
 PAT = r"github_pat_\w{60,}"
 PERM = r"perm[-:][\w+/=-]+\.[\w+/=-]+\.\w+"
 TOKENS = {  # name: (leaf, the other keys written with it, the shape, what tries it)

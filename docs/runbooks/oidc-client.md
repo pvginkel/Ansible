@@ -232,7 +232,7 @@ Keycloak's own app, HomelabAppsDeploy `keycloak/`, declares no Keycloak resource
    grant and service-account role, and the Secret read `create`, and nothing else reads anything.
    Then `main` takes that SHA, the stage syncs, and the topic branch is deleted.
 6. Run [§ After the sync](#after-the-sync)'s token check, and add
-   [§ Rotating the client secret](#rotating-the-client-secret)'s marker and token repository.
+   [§ Rotating the client secret](#rotating-the-client-secret)'s marker.
 
 ## Adopting an existing client
 
@@ -616,11 +616,9 @@ A rotation is a keeper commit, the `terraform` kind's (secret-rotation R163).
   pgAdmin's is `rotator/terraform/pgadmin-prd/keycloak_client`, and DHCPApp's, at DnsmasqDeploy's
   root, `rotator/terraform/dnsmasq-prd/keycloak_client`. Pilot's dev stage has two,
   `rotator/terraform/pilot-dev/keycloak_client` and `…/keycloak_client_service`, which write the
-  Secrets `keycloak-client` and `keycloak-client-service` and restart `deployment/pilot`. The
-  client's repo is on the kind's token, whose repositories `rotator/terraform/credentials`' notes
-  list. The seed refuses notes
-  longer than 512 bytes on a leaf with an `expires_at`, and these notes are near that limit, so a
-  repo added to them needs shorter wording.
+  Secrets `keycloak-client` and `keycloak-client-service` and restart `deployment/pilot`. The kind's
+  token, `rotator/terraform/credentials`, has all repositories, so a new client's repo needs no
+  change to it (secret-rotation R134).
 - The kind reads the hook's parameters from the Application's `spec.source`, which a multi-source
   Application lacks. So Grafana's client, behind the multi-source `grafana-prd`, has no marker yet,
   and rotates by a hand keeper commit.

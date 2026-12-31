@@ -27,7 +27,8 @@ Context:
 - **The seven tokens made by hand on a website** go in through `scripts/rotator-token.py <name>`:
   steps 4 and 5, wave 2, wave 4 and the `ssh-key` kind. It asks for the token without showing it,
   tries it on its site, and stores it. They need none of the other steps, so they can be stored
-  before step 1. Then those steps only check them, `scripts/rotator-token.py --check all`.
+  before step 1. Then those steps only check them, `scripts/rotator-token.py --check all`. The
+  operator stored all seven on 2026-12-31, in OpenBao's own pages, and each passed that check.
 - **Shell.** Set this up in each bash shell that runs these steps. Re-source `bao-login.sh` once
   `bao` answers `permission denied`, which means its token has expired.
 
@@ -213,7 +214,7 @@ srviac 'secret-rotator audit'
 
 **Jenkins.** The rotator calls Jenkins as the account `admin`, the one behind the emergency login
 ([`cold-boot.md`](cold-boot.md)), and not as the operator's own account. Logged in as `admin`, add
-an API token at `https://jenkins.webathome.org/user/admin/security/`, named `secret-rotator`, with
+an API token at `https://jenkins.webathome.org/user/admin/security/`, named `Secret Rotator`, with
 the expiration **No Expiration**: the form proposes 30 days. Store it with the account's user id:
 
 ```sh
@@ -1324,34 +1325,28 @@ to GitHub as pvginkel, generate one under Settings → Developer settings → Pe
 Fine-grained tokens:
 
 - named `secret-rotator-terraform`, resource owner `pvginkel`, with an expiration a year out;
-- repository access only these twelve: `pvginkel/ElectronicsInventoryDeploy`, `pvginkel/IotDeploy`,
-  `pvginkel/HomelabAppsDeploy`, `pvginkel/DnsmasqDeploy`, `pvginkel/FieldnotesDeploy`,
-  `pvginkel/Zigbee2mqttDeploy`, `pvginkel/KerstDinerDeploy`, `pvginkel/PlatformAddOnsDeploy`,
-  `pvginkel/PilotDeploy`, for its dev stage, `pvginkel/RecipeImportDeploy`, `pvginkel/3DHouseDeploy`
-  and `pvginkel/KubeCoderDeploy`. The last three have no marker yet. The markers sit in eight: the
-  first six,
-  PlatformAddOnsDeploy, Grafana's, and PilotDeploy. KerstDinerDeploy is on the token for the
-  Keycloak client secret its app's Terraform takes over, which has no marker yet (secret-rotation
-  R163);
+- repository access **All repositories**, so that a new deploy repo needs no change to the token
+  (the operator's ruling of 2026-12-31, secret-rotation R134);
 - of the repository permissions only Contents, read and write. GitHub adds Metadata, read-only, to
   every token.
 
-A repository can be added later without a new token: Edit on the token's page, never Regenerate,
-which ends the value. Check after the save that it still reads "Only select repositories".
+A wrong access or permission is corrected with Edit on the token's page, never Regenerate, which
+ends the value.
 
-The leaf's notes name the repositories too, and its plan's first step, when the token is due, says
-them again. Note its expiration date: [wave 4's annotations](#wave-4s-annotations) stamp it. Store
-it before
-them. One stored after them is a new leaf ([`openbao.md`](openbao.md#a-new-leaf)): run the
-annotations again.
+The leaf's notes say the same, and its plan's first step, when the token is due, says it again. Note
+its expiration date: [wave 4's annotations](#wave-4s-annotations) stamp it. Store it before them.
+One stored after them is a new leaf ([`openbao.md`](openbao.md#a-new-leaf)): run the annotations
+again.
 
 ```sh
 cd /work/Ansible && scripts/rotator-token.py github-deploy
 ```
 
-**Reading:** `it can write to <Repo>` for each of the twelve, `version 1` and `DONE`.
-[Wave 4's check](#wave-4s-check-from-srviac) reads what the token
-reaches.
+**Reading:** the date the token ends, `it is limited to no list: it can write to Fieldnotes too`, `it
+has none of the other permissions that GitHub shows`, `version 1` and `DONE`. `Fieldnotes` is the
+test because it is private and no deploy repo. GitHub shows no permission that only writes, such as
+Workflows, nor that of a feature `Fieldnotes` has off: those are read on the token's page.
+[Wave 4's check](#wave-4s-check-from-srviac) reads the keeper files with the token.
 
 ### Wave 4's annotations
 
@@ -1513,11 +1508,11 @@ for repo, file in [("ElectronicsInventoryDeploy", "config/prd"), ("IotDeploy", "
 
 - Fourteen lines, each a repo, the keeper file's directory and `{}`: the file's keeper map, empty
   until the app's first rotation.
-- `not found`: the repositories are private, and GitHub answers a token that lacks one as if the
-  file were not there. The file is on `main` since the slice that wired its keeper, so the token
-  lacks that repository: add it on the token's page. The plan would fail the same way, with
-  `pvginkel/<Repo> has no <keeper file> on main, or the token in rotator/terraform/credentials
-  lacks the repository`.
+- `not found`: the file is not on the repo's `main`, where the slice that wired its keeper put it,
+  or the token no longer has all repositories, since GitHub answers a token that lacks a private one
+  as if the file were not there. `scripts/rotator-token.py --check github-deploy` tells which. The
+  plan would fail the same way, with `pvginkel/<Repo> has no <keeper file> on main, or the token in
+  rotator/terraform/credentials lacks the repository`.
 - A traceback with `HTTP 401` means GitHub refuses the token. A `ValueError` names a keeper file
   the commit step cannot rewrite.
 - The read proves no write. The first rotation's commit proves Contents' write: GitHub refuses a
@@ -2621,7 +2616,7 @@ takes effect once its build (`IaC/SecretRotator`), green at its lint and tests, 
    https://jenkins.webathome.org/user/admin/security/: OpenBao, Claude, JenkinsTelegramBot, wrkdev
    and VersionPoller. Revoke each once its leaf's first rotation is done and the page shows the
    token's use count no longer rising. A count that still rises means something else uses the
-   token: find it before you revoke. "secret-rotator", the token of `rotator/jenkins`, goes the
+   token: find it before you revoke. "Secret Rotator", the token of `rotator/jenkins`, goes the
    same way after that leaf's first rotation, a year after its stamp of step 6.
 
    Then `shared/jenkins/admin-password` goes, which nothing reads any more:

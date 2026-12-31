@@ -2,7 +2,7 @@
 does.
 
 The prompt runs whole against a fake `bao` that keeps leaves in a file and logs every argv it is
-given. The sites are answered in place of `fetch`, as they were seen to answer on 2026-12-30.
+given. The sites are answered in place of `fetch`, as they were seen to answer on 2026-12-30 and 31.
 
 Run: python3 -m unittest discover -s scripts
 """
@@ -108,27 +108,62 @@ class Sites(unittest.TestCase):
                 rotator_token.TOKENS[name][3](perm if name.startswith("youtrack") else PAT)
         return shown.getvalue()
 
-    def github(self, blobs, beyond=404):
+    def github(self, blobs=422, others=403, has=()):
+        """blobs answers the empty write, has names the paths it may read, others is the rest."""
         def answer(url, headers=None, data=None, method=None, page=False):
             if url.endswith("/user"):
                 return 200, {"login": "pvginkel"}, {}
             if url.endswith("/git/blobs"):
                 self.assertEqual((data, method), (b"{}", "POST"))
-                return blobs.get(url.split("/")[-3], 422), {}, {}
-            return beyond, {}, {}
+                return blobs, {}, {}
+            self.assertIsNone(data)
+            return 200 if url.endswith(tuple(has)) else others, {}, {}
         return answer
 
-    def test_the_deploy_token_writes_to_every_repository(self):
-        shown = self.attempt("github-deploy", self.github({}))
-        self.assertEqual(shown.count("it can write to"), 12)
+    def test_the_deploy_token_has_every_repository_and_contents_alone(self):
+        shown = self.attempt("github-deploy", self.github(has=["repos/pvginkel/Fieldnotes"]))
+        self.assertIn("it is limited to no list", shown)
+        self.assertIn("none of the other permissions", shown)
 
-    def test_a_repository_the_token_lacks_is_named(self):
-        with self.assertRaisesRegex(rotator_token.Owed, "IotDeploy is not among"):
-            self.attempt("github-deploy", self.github({"IotDeploy": 404}))
+    def test_a_deploy_token_limited_to_a_list_is_told(self):
+        with self.assertRaisesRegex(rotator_token.Owed, "limited to a list.*All repo") as raised:
+            self.attempt("github-deploy", self.github(blobs=404, others=404))
+        self.assertNotIn("permissions", str(raised.exception))
+
+    def test_a_deploy_token_that_only_reads_is_told(self):
+        with self.assertRaisesRegex(rotator_token.Owed, "Contents is not read and write"):
+            self.attempt("github-deploy", self.github(blobs=403))
+
+    def test_a_deploy_token_with_another_permission_is_told(self):
+        has = ["Fieldnotes/hooks", "user/emails"]
+        with self.assertRaisesRegex(rotator_token.Owed, "off: Webhooks, Email addresses\n"):
+            self.attempt("github-deploy", self.github(has=has))
 
     def test_a_token_that_reaches_too_much_is_told(self):
         with self.assertRaisesRegex(rotator_token.Owed, "it reaches DnsmasqDeploy too"):
-            self.attempt("github-ansible", self.github({}, beyond=200))
+            self.attempt("github-ansible", self.github(others=200))
+
+    def test_the_ansible_token_writes_to_ansible(self):
+        self.assertIn("it can write to Ansible", self.attempt("github-ansible", self.github()))
+        with self.assertRaisesRegex(rotator_token.Owed, "Ansible: not among its repositories"):
+            self.attempt("github-ansible", self.github(blobs=403))
+
+    def jenkins(self, *names, ends="This token does not expire"):
+        def answer(url, headers=None, data=None, method=None, page=False):
+            cards = [f'<div class="token-card "><span class="token-name"> {n} </span>{ends}</div>'
+                     for n in names]
+            return 200, "".join(cards) if page else {"authenticated": True, "name": "admin"}, {}
+        return answer
+
+    def test_the_jenkins_token_is_found_by_either_spelling_of_its_name(self):
+        for name in ("secret-rotator", "Secret Rotator"):
+            self.assertIn("does not expire", self.attempt("jenkins", self.jenkins("wrkdev", name)))
+
+    def test_a_jenkins_token_that_is_missing_or_expires_is_refused(self):
+        with self.assertRaisesRegex(rotator_token.Refused, "has 0 tokens"):
+            self.attempt("jenkins", self.jenkins("wrkdev", "rotator/jenkins#token"))
+        with self.assertRaisesRegex(rotator_token.Refused, "it expires"):
+            self.attempt("jenkins", self.jenkins("Secret Rotator", ends="Expires on Jan 30"))
 
     def test_the_webhook_token_needs_write(self):
         def answer(url, headers=None, data=None, method=None, page=False):
