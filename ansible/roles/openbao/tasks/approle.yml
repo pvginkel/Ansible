@@ -570,7 +570,7 @@
           iac-agent: srviac:/etc/iac/secrets.yaml (OPENBAO_ROLE_ID / OPENBAO_SECRET_ID)
           jenkins: Jenkins controller Vault plugin config
           eso: openbao-eso-approle Secret on the prd cluster (external-secrets-prd namespace)
-          eso-dev: openbao-eso-approle Secret on the dev cluster (external-secrets namespace)
+          eso-dev: openbao-eso-approle Secret on the dev cluster (external-secrets-prd namespace)
           rotator: "{{ openbao_kv_mount }}/iac/rotator-approle (keys role_id / secret_id)"
       block:
 
