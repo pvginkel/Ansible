@@ -13,7 +13,8 @@ Elasticsearch superuser password out of git. In order, it:
 The operator runs every step, from top to bottom. Each step gives the commands, what to hand back,
 and the reading that must hold before the next step starts.
 
-The operator ran steps 1–14 on 2026-10-04. The two follow-ups at the end remain to be run.
+The operator ran steps 1–14 on 2026-10-04. The two follow-ups at the end ran on 2026-12-31, so
+nothing here remains to be run.
 
 Context:
 
@@ -150,8 +151,8 @@ prune and without self-heal.
 14. **The check**, last.
 
 Two follow-ups come after the cutover: [the next UTC day's iot index](#afterwards-the-next-utc-day)
-and [`eso-dev`](#afterwards-eso-dev-when-the-dev-cluster-is-next-up), the next time the dev cluster
-is up.
+and [`eso-dev`](#afterwards-eso-dev-when-the-dev-cluster-is-next-up), which needed the dev cluster
+up.
 
 The order rests on these constraints:
 
@@ -613,7 +614,7 @@ for l in "${gone[@]}"; do bao kv metadata get -mount=kv "$l" </dev/null 2>&1 | h
 
 `accessor_cleanup.py` proves, per AppRole, which secret_id each consumer holds, then destroys
 every other accessor of that role (S8). It reads secret_ids, so the operator runs it; it never
-prints one. `eso-dev` waits until the dev cluster is up
+prints one. `eso-dev` waited until the dev cluster was up
 ([below](#afterwards-eso-dev-when-the-dev-cluster-is-next-up)).
 
 ```sh
@@ -720,20 +721,28 @@ es "$ES/_cat/indices/logstash-http-*?h=index,docs.count&s=index" | tail -n 3
 
 **Reading:** the current UTC day's index is listed and holds documents.
 
+Read on 2026-12-31: `logstash-http-2026.12.31` held 7987 documents. The index of 2026-10-05 had
+been cleaned up by then; any later day's index proves the same, since `iotsupport` creates each one.
+
 ## Afterwards: `eso-dev`, when the dev cluster is next up
 
-The cutover does not start the dev cluster (S12). The next time it is up, run:
+The cutover did not start the dev cluster (S12). With it up
+([SOP](https://github.com/pvginkel/SOPs/blob/main/sops/srvk8sdev-up.md)), run the dry run, and
+`--apply` only once its plan has been read:
 
 ```sh
 cd /work/Ansible && . scripts/bao-login.sh
 scripts/rotation/accessor_cleanup.py --role eso-dev
-scripts/rotation/accessor_cleanup.py --role eso-dev --apply
+scripts/rotation/accessor_cleanup.py --role eso-dev --apply   # nothing brings a destroyed one back
 read -r ns name < <(cexec iac kubectl --context dev get externalsecret -A --no-headers </dev/null | awk 'NR == 1 {print $1, $2}')
 cexec iac kubectl --kubeconfig ~/.kube/config-dev-write --context dev -n "$ns" annotate externalsecret "$name" force-sync="$(date +%s)" --overwrite </dev/null
 sleep 10; cexec iac kubectl --context dev -n "$ns" get externalsecret "$name" </dev/null
+scripts/rotation/accessor_cleanup.py --role eso-dev
 ```
 
-The proof forces a sync of the first ExternalSecret the dev cluster lists.
+The proof forces a sync of the first ExternalSecret the dev cluster lists. Nothing less proves the
+login: just after a boot the store and the ExternalSecrets still show the status they had before the
+shutdown, and an ExternalSecret synced less than an hour ago is not synced again by itself.
 
 **Reading.**
 
@@ -741,3 +750,9 @@ The proof forces a sync of the first ExternalSecret the dev cluster lists.
   `destroyed eso-dev …` lines. The role held 2 accessors on 2026-10-04.
 - The forced ExternalSecret reads `SecretSynced` and `True`, synced seconds ago. The dev cluster's
   ESO still logs in (V07).
+- The last dry run reads `would destroy … 0 accessor(s); untouched: none`.
+
+Ran on 2026-12-31. The dev cluster held the older accessor, of 2026-06-10. The one of 2026-08-13,
+minted by a converge with `openbao_rotate_secret_ids` and never staged on the cluster, was
+destroyed; the audit logs showed no login with it. The forced sync and the last dry run read as
+above.
