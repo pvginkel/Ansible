@@ -616,14 +616,16 @@ second was gone already.
 
 ```sh
 cd /work/Ansible && . scripts/rotator-agent.sh
+ids='OPENAI_API_KEY_DESIGN_ASSISTANT_UAT|OPENAI_API_KEY|gmail-credentials|CALENDAR_BEARER_TOKEN|MQTT_PASSWORD|WIFI_PASSWORD'
 jcurl '/credentials/store/system/domain/_/api/json?tree=credentials[id,typeName,fingerprint[usage[name]]]' \
-  | jq -r '.credentials[] | select(.id | IN("OPENAI_API_KEY_DESIGN_ASSISTANT_UAT", "OPENAI_API_KEY", "gmail-credentials", "CALENDAR_BEARER_TOKEN",
-      "MQTT_PASSWORD", "WIFI_PASSWORD"))
+  | jq -r --arg ids "^($ids)$" '.credentials[] | select(.id | test($ids))
     | "\(.id) | \(.typeName) | used by: \([.fingerprint.usage[]?.name] | join(", "))"'
 jobs=$(jcurl '/api/json?tree=jobs[_class,url,jobs[_class,url,jobs[_class,url]]]' \
   | jq -r '.. | objects | select(.url? and (._class | test("Folder") | not)) | .url' | sort -u)
 for u in $jobs; do jcurl "${u#"$JENKINS_URL"}config.xml" \
-  | grep -oE 'OPENAI_API_KEY|gmail-credentials|CALENDAR_BEARER_TOKEN|MQTT_PASSWORD|WIFI_PASSWORD' | sort -u | sed "s|^|$u |"; done; echo swept
+  | grep -owE "$ids" | sort -u | sed "s|^|$u |"; done; echo swept
+for p in configure configureSecurity/ configureTools/ cloud/Kubernetes/configure; do
+  jcurl "/manage/$p" | grep -oE "value=\"($ids)\"" | sort -u | sed "s|^|$p |"; done; echo 'settings read'
 ```
 
 Then search each id in Gitblit (`mcp__gitblit__file_search`), which holds every repository's default
@@ -634,10 +636,13 @@ branch.
 - `<id> | <type> | used by: ` with nothing behind it, for each that is still there. A job named
   there is a build that took the credential.
 - `swept` alone: no job's configuration names one.
+- `settings read`, after a line for each that Jenkins' own settings name. Jenkins itself uses such a
+  credential, and it stays. On 2027-01-01 there was one, `configure value="gmail-credentials"`: the
+  login of the Extended E-mail plugin's mail account at smtp.gmail.com, with which no job sends mail.
 - No Jenkinsfile and no shared library in Gitblit takes one from Jenkins' store. Text about Gmail in an
   app's own code is no use of the credential. Nor is an environment variable named `MQTT_PASSWORD` or
   `WIFI_PASSWORD`, which apps, charts and ThermostatDisplay's Jenkinsfile fill from OpenBao.
-- Any use: that credential stays, and its pipeline moves to OpenBao first: the value under a leaf of
+- Any use by a pipeline: that credential stays, and the pipeline moves to OpenBao first: the value under a leaf of
   `kv/jenkins/`, with its entry in the seed ([`openbao.md`](openbao.md#a-new-leaf)), and `withVault`
   in the Jenkinsfile.
 
@@ -646,9 +651,14 @@ never gives a credential's value back. It takes the copy out of Jenkins and ends
 at Google, on the MQTT broker or on the Wi-Fi. Whether a key should end there too belongs in the same
 question.
 
+`gmail-credentials` is not in the block, since Jenkins' mail account logs in with it. The same question
+asks whether Jenkins needs that account at all. Where it doesn't, the account's credentials are emptied
+first, under Manage Jenkins → System → Extended E-mail Notification, and then it is deleted as the
+others are.
+
 ```sh
 cd /work/Ansible && . scripts/rotator-agent.sh
-for id in OPENAI_API_KEY_DESIGN_ASSISTANT_UAT gmail-credentials CALENDAR_BEARER_TOKEN MQTT_PASSWORD WIFI_PASSWORD; do
+for id in OPENAI_API_KEY_DESIGN_ASSISTANT_UAT CALENDAR_BEARER_TOKEN MQTT_PASSWORD WIFI_PASSWORD; do
   jcurl "/credentials/store/system/domain/_/credential/$id/config.xml" -X DELETE -o /dev/null -w "$id %{http_code}\n"; done
 ```
 
