@@ -314,11 +314,16 @@ cexec iac tests/terraform-test.py; git checkout -q config/dev/rotation.tfvars &&
 **Reading:** both runs print `ok: prd plans …`, `ok: dev plans …` and no `FAIL:` line, and `git
 status` names the test alone. Commit it and push it to `main`: a commit that changes no Terraform
 and no `.tfvars` lands with no plan Job
-([`oidc-client.md`](oidc-client.md#add-an-oidc-client-to-an-app)). Follow it with
-`track_build.py --deploy PilotDeploy main <sha>`.
+([`oidc-client.md`](oidc-client.md#add-an-oidc-client-to-an-app)). Pilot dev syncs all the same, as
+at every push to `main`. `track_build.py --deploy` doesn't wait for that sync, since a test is on
+none of the Application's paths, so read it:
 
-**Reading:** Pilot dev syncs and its hook applies, as at every push to `main`. The apply changes
-nothing, and no pod restarts.
+```sh
+k -n argocd-prd get application pilot-dev -o jsonpath='{.status.sync.status} {.status.operationState.phase} {.status.sync.revision}{"\n"}'
+```
+
+**Reading:** `Synced Succeeded <sha>`, within a few minutes. The hook's apply changes nothing, and
+no pod restarts.
 
 ### 3. Production's four go back to their interval
 
