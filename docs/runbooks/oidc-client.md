@@ -33,7 +33,7 @@ Context:
 
 - The design: AnsibleSpecs
   [`handovers/keycloak-access/design-keycloak-client.md`](../../../AnsibleSpecs/handovers/keycloak-access/design-keycloak-client.md).
-- The client secret's rotation: secret-rotation R163 and §3.7
+- The client secret's rotation: secret-rotation R163, R183 and §3.7
   ([`design.md`](../../../AnsibleSpecs/secret-rotation/design.md)). Its leaves and markers:
   [`catalog.md`](../../../AnsibleSpecs/secret-rotation/catalog.md).
 
@@ -43,16 +43,22 @@ whatever reaches it. So a commit that changes anything under `[<path>/]terraform
 plan Job has read it at its SHA, for each stage it touches
 ([`argocd.md`](argocd.md#planning-a-stages-terraform-as-its-hook-applies-it)). Fixes land the same
 way. In an app's own deploy repo the app's directory is the whole repo, so its plan Job runs with
-`APP_PATH` empty. One kind of these commits skips the plan Job: SecretRotator's
-`rotate <keeper> (secret-rotator)`, which changes `[<path>/]config/<stage>/rotation.tfvars` alone,
-to have the hook make that keeper's secret anew.
+`APP_PATH` empty. SecretRotator's commits alone skip the plan Job. They change
+`[<path>/]config/<stage>/rotation.tfvars` and nothing else, to have the hook make a keeper's secret
+anew:
 
-A stage that follows a `prd` branch applies a commit only at the promotion that carries it, and is
-planned at the commit's SHA before `main` takes it, beside the stage that tracks `main`
-([§ A stage that follows `prd`](#a-stage-that-follows-prd)). Starting the plan Job is a write, like
-every push, sync and OpenBao write here: the operator runs it, or says Claude may
-([`argocd.md`](argocd.md#conventions)). `$KC` below is that page's shorthand for the prd-write
-kubeconfig.
+- `rotate <keeper> (secret-rotator)`;
+- `merge "rotate <keeper>" into main (secret-rotator)`, which brings such a commit into `main` where it
+  was made for a stage that follows `prd` and `main` is ahead.
+
+A stage that follows a `prd` branch applies any other commit only at the promotion that carries it, and
+is planned at the commit's SHA before `main` takes it, beside the stage that tracks `main`
+([§ A stage that follows `prd`](#a-stage-that-follows-prd)). SecretRotator's commit reaches it with no
+promotion ([§ Rotating the client secret](#rotating-the-client-secret)).
+
+Starting the plan Job is a write, like every push, sync and OpenBao write here: the operator runs it, or
+says Claude may ([`argocd.md`](argocd.md#conventions)). `$KC` below is that page's shorthand for the
+prd-write kubeconfig.
 
 **Every other commit reaches `main` with no plan Job**, in an app's own deploy repo and in a
 monorepo's app directory alike, because the hook's Terraform reads those files alone. So a change to
@@ -433,10 +439,11 @@ takeover, a later commit lands only on a plan that carries no changes.
 #### A stage that follows `prd`
 
 PilotDeploy's and KubeCoderDeploy's prd stages follow their repo's `prd` branch, which a promotion
-fast-forwards to a commit on `main`. Such a stage applies the import only at the promotion that
-carries it, with every commit on `main` before it: in PilotDeploy the image-pin commits, each
-taking the builds it pins to prd. A plan Job plans a stage at any SHA, so prd's plan at the
-commit, read before `main` takes it, is the gate the promotion goes ahead on.
+fast-forwards to a commit on `main`, and which SecretRotator moves for its own renewals alone. Such a
+stage applies the import only at the promotion that carries it, with every commit on `main` before it:
+in PilotDeploy the image-pin commits, each taking the builds it pins to prd. A plan Job plans a stage at
+any SHA, so prd's plan at the commit, read before `main` takes it, is the gate the promotion goes ahead
+on.
 
 The import must apply on prd before a promotion carries the commit after it: without its import
 blocks and with nothing in prd's state, prd's sync would plan a create of each client Keycloak
@@ -630,23 +637,29 @@ A rotation is a keeper commit, the `terraform` kind's (secret-rotation R163).
   because dropping it re-mints the secret too.
 - Keycloak ends the old secret as it makes the new one, so the app's sign-in fails from the hook's
   apply until its pods restart.
-- Each owned client has a marker in SecretRotator's seed, but for those of Pilot's prd stage (below),
-  `rotator/terraform/<app>-<stage>/<keeper>`:
-  - key `client_secret`, 14 d, `activate: none`. Pilot dev's three are at `never`;
+- Each owned client has a marker in SecretRotator's seed, `rotator/terraform/<app>-<stage>/<keeper>`:
+  - key `client_secret`, 14 d, `activate: none`. Pilot's seven, three on dev and four on prd, are at
+    `never`;
   - its args: the repo, the app's directory (`""` at a repo's root), the Application, the keeper
     and the Secret.
 
   pgAdmin's is `rotator/terraform/pgadmin-prd/keycloak_client`, and DHCPApp's, at DnsmasqDeploy's
-  root, `rotator/terraform/dnsmasq-prd/keycloak_client`. Pilot's dev stage has three:
+  root, `rotator/terraform/dnsmasq-prd/keycloak_client`. Pilot's are these, under
+  `rotator/terraform/pilot-dev/` and `rotator/terraform/pilot-prd/`:
 
-  | Marker under `rotator/terraform/pilot-dev/` | Secret | Restarts |
+  | Marker | Secret | Restarts |
   | --- | --- | --- |
   | `keycloak_client` | `keycloak-client` | `deployment/pilot` and `deployment/pilot-core` |
   | `keycloak_client_projects` | `keycloak-client-projects` | `deployment/pilot` and `deployment/pilot-core` |
   | `keycloak_client_service` | `keycloak-client-service` | `deployment/pilot` and `deployment/pilot-tools` |
+  | `keycloak_client_status_matrix`, on prd alone | `keycloak-client-status-matrix` | `deployment/pilot-status-matrix` |
 
-  No night rotates these three, since Pilot dev is in use day and night. They are run by hand at a quiet
-  moment ([Pilot dev's five](secret-rotator-post-go-live.md#4-pilot-devs-five-at-a-quiet-moment)).
+  Until its next promotion production has no `pilot-core` and no `pilot-tools`, and lacks the keeper
+  `keycloak_client_projects` with its Secret. No night rotates these seven:
+  - Pilot dev is in use day and night, so its three are run by hand at a quiet moment ([Pilot dev's
+    seven](secret-rotator-post-go-live.md#4-pilot-devs-seven-at-a-quiet-moment));
+  - production's four wait while production's Pilot is held ([Pilot's other Terraform-made
+    secrets](secret-rotator-post-go-live.md#6-pilots-other-terraform-made-secrets)).
 
   The kind's token, `rotator/terraform/credentials`, has all repositories, so a new client's repo
   needs no change to it (secret-rotation R134).
@@ -654,11 +667,10 @@ A rotation is a keeper commit, the `terraform` kind's (secret-rotation R163).
   that sets `hook.stage` where the Application has several. So Grafana's client, behind the
   multi-source `grafana-prd`, has a marker as the others have,
   `rotator/terraform/grafana-prd/keycloak_client`.
-- The kind refuses an Application that tracks a branch other than `main`. A stage that reaches prd
-  only by promotion rotates by a hand keeper commit and a promotion, so Pilot's prd stage has no
-  marker, and its client secrets rotate that way: three today, in the Secrets `keycloak-client`,
-  `keycloak-client-service` and `keycloak-client-status-matrix`, and a fourth,
-  `keycloak-client-projects`, from its next promotion.
+- A stage that follows `prd`, as Pilot's, is renewed without a promotion (secret-rotation R183, the
+  operator's answer D1). The rotator makes its commit over what production runs, brings it into `main`,
+  and then moves `prd` to it, so nothing else that waits on `main` goes along. How it does that, and what
+  holds where it stops, is in the design's §3.7, under "A stage that follows `prd`".
 
 **By hand, until SecretRotator's `terraform` kind is enabled and holds the client's marker.** It
 is the operator's call: nobody makes one unasked.
@@ -670,8 +682,7 @@ is the operator's call: nobody makes one unasked.
    `prd` syncs at the promotion that carries the commit
    ([§ A stage that follows `prd`](#a-stage-that-follows-prd)), its plan read at that SHA first.
 4. Restart the Secret's readers at once: the Deployments the secret-rotation catalog's `terraform`
-   marker table lists for the client's marker, and Pilot prd's, which have none. pgAdmin's, Grafana's
-   and Pilot's:
+   marker table lists for the client's marker. pgAdmin's, Grafana's and Pilot's:
 
    ```sh
    cexec iac kubectl $KC rollout restart -n pgadmin-prd deployment/pgadmin
@@ -685,7 +696,8 @@ is the operator's call: nobody makes one unasked.
    ```
 
    `pilot-core` and `pilot-tools` are on dev alone today. Production gets them with its next
-   promotion, and a rotation there takes one.
+   promotion. A rotation by hand on production, step 3's, takes a promotion too; only the rotator's
+   needs none.
 
 5. Run [§ After the sync](#after-the-sync)'s token check.
 

@@ -1100,8 +1100,12 @@ One kind goes on per commit and per night, each after a clean night, by design r
     while srvk8sdev is off.
   - `jenkins-job-token`: IoTSupport's architecture trigger is mended, by its card in YouTrack's
     project `IS`.
-  - `terraform`: slice 078 is done, which teaches the rotator a stage that reaches production only
-    by a promotion. While it isn't, the Ceph kinds go on before it.
+  - `terraform`: the ten markers that slice 078 brought have [their entries in
+    OpenBao](secret-rotator-kinds.md#terraform). Its plan and check, left until then, come next. It waits
+    for no promotion of KubeCoder. One of its markers needs one before its own first turn,
+    `claude-home`'s, on the kind's fourteenth night. Where none has come by then, that marker is stamped
+    for a later turn ([`claude-home`'s keeper
+    file](secret-rotator-kinds.md#claude-homes-keeper-file)).
 - **A kind that can't go on yet** is passed over, and the next one takes the night. Within a group the
   order is free.
 - `kinds_enabled` gates the nightly run alone. `secret-rotator run <leaf>` and the UI run a kind's plan

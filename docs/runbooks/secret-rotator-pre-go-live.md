@@ -803,7 +803,7 @@ differs.
 cd /work/Ansible/docs/runbooks
 n='([0-9]+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty)(-[a-z]+)?'
 grep -nEi "\b$n (of (them|the) |more |live |new |other |absent |hand-made )?(leaf\(s\)|leaves|markers?|marker leaves|keys?|applications?|repos|lines|nights)\b" secret-rotator-{go-live,kinds,post-go-live}.md oidc-client.md
-grep -nE '^ *(for [a-z]+ in |for repo, file|tfwatch |\| `)|absent from the store|not in the seed' secret-rotator-{go-live,kinds,post-go-live}.md
+grep -nE '^ *(for [a-z]+ in |for repo, |tfwatch |\| `)|absent from the store|not in the seed' secret-rotator-{go-live,kinds,post-go-live}.md
 ```
 
 - [`secret-rotator-go-live.md`](secret-rotator-go-live.md) section 6: the seed's leaves and markers,
@@ -817,7 +817,7 @@ grep -nE '^ *(for [a-z]+ in |for repo, file|tfwatch |\| `)|absent from the store
   has to leave it out.
 - [`secret-rotator-post-go-live.md`](secret-rotator-post-go-live.md#the-first-round-of-terraform)
   section 1: a `tfwatch` line per marker, in the order of the nights.
-- [`oidc-client.md`](oidc-client.md#rotating-the-client-secret): the markers of Pilot's dev stage
+- [`oidc-client.md`](oidc-client.md#rotating-the-client-secret): the markers of Pilot's two stages
   and what each restarts, whether Grafana's client has a marker, and the restarts of the rotation by
   hand.
 - AnsibleSpecs `secret-rotation/design.md`: ruling R82 lists the `external` keys by name, R84 the

@@ -2853,21 +2853,22 @@ for ns in kubecoder-prd kubecoder-dev; do
 The credentials that Terraform mints in an app's Argo CD PreSync hook: database passwords, S3 keys,
 backup tokens and Keycloak client secrets. OpenBao holds a marker for each,
 `rotator/terraform/<Application>/<keeper>`, and never the credential. A rotation commits a new
-keeper to the app's `config/<stage>/rotation.tfvars` on its deploy repo's `main`, waits for the sync
-whose hook mints the credential again, proves that the Secret changed, and restarts every workload
-that reads it. It runs at night, every 14 days per marker, but for the markers that the seed holds
-at `never`. It restarts two apps a night at most, and nothing of KubeCoder. Slice 048.
+keeper to the app's `config/<stage>/rotation.tfvars` in its deploy repo, waits for the sync whose
+hook mints the credential again, proves that the Secret changed, and restarts every workload that
+reads it. It runs at night, every 14 days per marker, but for the markers that the seed holds at
+`never`. It restarts two apps a night at most, and nothing of KubeCoder. Slices 048 and 078.
 
-It waits for slice 078, the rotation of a stage that reaches production only by a promotion. Until
-then the kind refuses an Application that follows another branch than `main`, as `kubecoder-prd` and
-`pilot-prd` do. The slice is done when its folder is among the completed ones:
+**Where the commit goes** depends on the branch that the stage's Application follows:
 
-```sh
-git -C /work/AnsibleSpecs fetch -q && git -C /work/AnsibleSpecs ls-tree --name-only origin/main slices/completed/ | grep /078_
-```
+- **`main`,** for every stage but two: the commit goes to `main`.
+- **`prd`,** for `kubecoder-prd` and `pilot-prd`. Otherwise only a promotion moves that branch. The
+  commit is made over what production runs. `main` gets it first, and then `prd` moves to it. So it
+  reaches production in the same night without a promotion, and nothing else that waits on `main` goes
+  along (secret-rotation R183, the operator's answer D1). What holds where it stops halfway is in
+  [`design.md`](../../../AnsibleSpecs/secret-rotation/design.md) §3.7, under "A stage that follows
+  `prd`".
 
-**Reading:** its folder. Nothing: it isn't done, and `terraform` doesn't go on. It brings markers of
-its own, so read this whole section again after it.
+An Application that follows any other branch is refused before the commit.
 
 `kinds_enabled` gates the nightly run alone: `secret-rotator run <leaf>` of a marker commits to the
 deploy repo at once, and the sync mints the credential again. Run none by hand before the kind is
@@ -2875,9 +2876,8 @@ on.
 
 ### Prepare
 
-**The token.** `terraform.commit_keeper` reads and commits each keeper file through GitHub's
-contents API with the token in `rotator/terraform/credentials`. Nothing else reads it. It is stored
-since 2026-12-31:
+**The token.** `terraform.commit_keeper` reads and commits each keeper file through GitHub's API with
+the token in `rotator/terraform/credentials`. Nothing else reads it. It is stored since 2026-12-31:
 
 ```sh
 cd /work/Ansible && scripts/rotator-token.py --check github-deploy
@@ -2899,78 +2899,102 @@ token's page. For `NOT FINISHED` or `REFUSED`:
 - Run the check again, and stamp a new one with its end date, as section 6 of
   [the go-live](secret-rotator-go-live.md#6--the-annotations-and-the-first-stamps) does.
 
+**The markers.** Ten joined the seed with slice 078, after the go-live's section 6: `claude-home`'s, the
+seven of production's Pilot and the two database passwords of Pilot dev. A marker has its leaf and its
+entry in OpenBao once the apply has run since. `error: no leaf <leaf>` from a plan below means that it
+hasn't: run it as [the annotations of the new
+leaves](secret-rotator-go-live.md#the-annotations-of-the-new-leaves) gives. Each new marker then reads
+`create  marker leaf, data key <key>`, and three older entries read `change`, since their notes changed
+with the slice: `rotator/terraform/credentials`, `rotator/terraform/pilot-dev/keycloak_client_service`
+and `pilot-prd-db-readonly-password` in `eso/prd/kubecoder/prd/catalog`.
+
 ### Plan and check
 
-The seed has 28 markers. Twenty-three get a night, in the order of the stagger below. The blocks of
+The seed has 38 markers. Twenty-four get a night, in the order of the stagger below. The blocks of
 this section read them from this table, into `rows`:
 
-| Leaf under `rotator/terraform/` | Key | Repo | Path | Secret | Restarts |
-| --- | --- | --- | --- | --- | --- |
-| `electronics-inventory-prd/db` | `password` | ElectronicsInventoryDeploy | `""` | `electronics-inventory-db` | `electronics-inventory-prd/deployment/electronics-inventory` |
-| `iot-prd/db` | `password` | IotDeploy | `""` | `iotsupport-db` | `iot-prd/deployment/iotsupport` |
-| `keycloak-dev/db` | `password` | HomelabAppsDeploy | `keycloak` | `keycloak-db` | `keycloak-dev/deployment/keycloak` |
-| `guacamole-prd/db` | `password` | HomelabAppsDeploy | `guacamole` | `guacamole-db` | `guacamole-prd/deployment/guacamole` |
-| `keycloak-prd/db` | `password` | HomelabAppsDeploy | `keycloak` | `keycloak-db` | `keycloak-prd/deployment/keycloak` |
-| `3dhouse-prd/db` | `password` | 3DHouseDeploy | `""` | `3dhouse-db` | `3dhouse-prd/deployment/3dhouse` |
-| `electronics-inventory-prd/s3` | `access_key` | ElectronicsInventoryDeploy | `""` | `s3-credentials` | `electronics-inventory-prd/deployment/electronics-inventory` |
-| `iot-prd/s3` | `access_key` | IotDeploy | `""` | `s3-credentials` | `iot-prd/deployment/iotsupport` |
-| `3dhouse-prd/s3` | `access_key` | 3DHouseDeploy | `""` | `s3-credentials` | `3dhouse-prd/deployment/3dhouse` |
-| `storage-prd/backup_reader` | `access_key` | HomelabAppsDeploy | `storage` | `backup-reader-credentials` | none: the CronJob `s3-mirror` reads it |
-| `youtrack-prd/backups` | `token` | HomelabAppsDeploy | `youtrack` | `youtrack-backup-upload` | none: the CronJob `youtrack-backup` reads it |
-| `postgres-pas-prd/backups` | `token` | HomelabAppsDeploy | `postgres-pas` | `postgres-backup-upload` | none: the CronJob `postgres-backup` reads it |
-| `pgadmin-prd/keycloak_client` | `client_secret` | HomelabAppsDeploy | `pgadmin` | `keycloak-client` | `pgadmin-prd/deployment/pgadmin` |
-| `iot-prd/keycloak_client` | `client_secret` | IotDeploy | `""` | `keycloak-client` | `iot-prd/deployment/iotsupport` |
-| `dnsmasq-prd/keycloak_client` | `client_secret` | DnsmasqDeploy | `""` | `keycloak-client` | `dnsmasq-prd/deployment/dhcp-app` |
-| `electronics-inventory-prd/keycloak_client` | `client_secret` | ElectronicsInventoryDeploy | `""` | `keycloak-client` | `electronics-inventory-prd/deployment/electronics-inventory` |
-| `fieldnotes-prd/keycloak_client` | `client_secret` | FieldnotesDeploy | `""` | `keycloak-client` | `fieldnotes-prd/deployment/fieldnotes` |
-| `zigbee2mqtt-prd/keycloak_client` | `client_secret` | Zigbee2mqttDeploy | `""` | `keycloak-client` | `zigbee2mqtt-prd/deployment/zigbee-control` |
-| `iot-prd/keycloak_client_admin` | `client_secret` | IotDeploy | `""` | `keycloak-client-admin` | `iot-prd/deployment/iotsupport` |
-| `grafana-prd/keycloak_client` | `client_secret` | PlatformAddOnsDeploy | `grafana` | `keycloak-client` | `grafana-prd/deployment/grafana` |
-| `3dhouse-prd/keycloak_client` | `client_secret` | 3DHouseDeploy | `""` | `keycloak-client` | `3dhouse-prd/deployment/3dhouse` |
-| `filexfer-prd/keycloak_client` | `client_secret` | HomelabAppsDeploy | `filexfer` | `keycloak-client` | `filexfer-prd/deployment/filebrowser` |
-| `recipe-import-prd/keycloak_client` | `client_secret` | RecipeImportDeploy | `""` | `keycloak-client` | `recipe-import-prd/deployment/recipe-import` |
+| Leaf under `rotator/terraform/` | Key | Repo | Path | Branch | Secret | Restarts |
+| --- | --- | --- | --- | --- | --- | --- |
+| `electronics-inventory-prd/db` | `password` | ElectronicsInventoryDeploy | `""` | `main` | `electronics-inventory-db` | `electronics-inventory-prd/deployment/electronics-inventory` |
+| `iot-prd/db` | `password` | IotDeploy | `""` | `main` | `iotsupport-db` | `iot-prd/deployment/iotsupport` |
+| `keycloak-dev/db` | `password` | HomelabAppsDeploy | `keycloak` | `main` | `keycloak-db` | `keycloak-dev/deployment/keycloak` |
+| `guacamole-prd/db` | `password` | HomelabAppsDeploy | `guacamole` | `main` | `guacamole-db` | `guacamole-prd/deployment/guacamole` |
+| `keycloak-prd/db` | `password` | HomelabAppsDeploy | `keycloak` | `main` | `keycloak-db` | `keycloak-prd/deployment/keycloak` |
+| `3dhouse-prd/db` | `password` | 3DHouseDeploy | `""` | `main` | `3dhouse-db` | `3dhouse-prd/deployment/3dhouse` |
+| `electronics-inventory-prd/s3` | `access_key` | ElectronicsInventoryDeploy | `""` | `main` | `s3-credentials` | `electronics-inventory-prd/deployment/electronics-inventory` |
+| `iot-prd/s3` | `access_key` | IotDeploy | `""` | `main` | `s3-credentials` | `iot-prd/deployment/iotsupport` |
+| `3dhouse-prd/s3` | `access_key` | 3DHouseDeploy | `""` | `main` | `s3-credentials` | `3dhouse-prd/deployment/3dhouse` |
+| `storage-prd/backup_reader` | `access_key` | HomelabAppsDeploy | `storage` | `main` | `backup-reader-credentials` | none: the CronJob `s3-mirror` reads it |
+| `pgadmin-prd/keycloak_client` | `client_secret` | HomelabAppsDeploy | `pgadmin` | `main` | `keycloak-client` | `pgadmin-prd/deployment/pgadmin` |
+| `youtrack-prd/backups` | `token` | HomelabAppsDeploy | `youtrack` | `main` | `youtrack-backup-upload` | none: the CronJob `youtrack-backup` reads it |
+| `postgres-pas-prd/backups` | `token` | HomelabAppsDeploy | `postgres-pas` | `main` | `postgres-backup-upload` | none: the CronJob `postgres-backup` reads it |
+| `kubecoder-prd/claude_home` | `token` | KubeCoderDeploy | `""` | `prd` | `claude-home-backup-upload` | none: the CronJob `claude-home-backup` reads it |
+| `iot-prd/keycloak_client` | `client_secret` | IotDeploy | `""` | `main` | `keycloak-client` | `iot-prd/deployment/iotsupport` |
+| `dnsmasq-prd/keycloak_client` | `client_secret` | DnsmasqDeploy | `""` | `main` | `keycloak-client` | `dnsmasq-prd/deployment/dhcp-app` |
+| `electronics-inventory-prd/keycloak_client` | `client_secret` | ElectronicsInventoryDeploy | `""` | `main` | `keycloak-client` | `electronics-inventory-prd/deployment/electronics-inventory` |
+| `fieldnotes-prd/keycloak_client` | `client_secret` | FieldnotesDeploy | `""` | `main` | `keycloak-client` | `fieldnotes-prd/deployment/fieldnotes` |
+| `zigbee2mqtt-prd/keycloak_client` | `client_secret` | Zigbee2mqttDeploy | `""` | `main` | `keycloak-client` | `zigbee2mqtt-prd/deployment/zigbee-control` |
+| `iot-prd/keycloak_client_admin` | `client_secret` | IotDeploy | `""` | `main` | `keycloak-client-admin` | `iot-prd/deployment/iotsupport` |
+| `grafana-prd/keycloak_client` | `client_secret` | PlatformAddOnsDeploy | `grafana` | `main` | `keycloak-client` | `grafana-prd/deployment/grafana` |
+| `3dhouse-prd/keycloak_client` | `client_secret` | 3DHouseDeploy | `""` | `main` | `keycloak-client` | `3dhouse-prd/deployment/3dhouse` |
+| `filexfer-prd/keycloak_client` | `client_secret` | HomelabAppsDeploy | `filexfer` | `main` | `keycloak-client` | `filexfer-prd/deployment/filebrowser` |
+| `recipe-import-prd/keycloak_client` | `client_secret` | RecipeImportDeploy | `""` | `main` | `keycloak-client` | `recipe-import-prd/deployment/recipe-import` |
 
-- They are six Postgres roles' passwords, four S3 keys, two backup tokens and eleven Keycloak client
+- They are six Postgres roles' passwords, four S3 keys, three backup tokens and eleven Keycloak client
   secrets. `keycloak_client_admin` is IoTSupport's admin client.
 - **Path** is the app's directory in the repo, `""` for its root. The keeper file is
-  `config/<stage>/rotation.tfvars` in it: sixteen files, one per Application, in nine repos.
+  `config/<stage>/rotation.tfvars` in it: seventeen files, one per Application, in ten repos.
+- **Branch** is the one that the Application follows, and that its hook reads the keeper file on.
 - **Secret** is in the namespace named after the Application.
 - **Restarts** are the workloads that read the Secret, as read on 2027-01-01. The CronJob
   `iotsupport-rotation-cronjob` reads IoTSupport's four Secrets too, and takes a new value at its
   next run.
 
-**Five more stand at `never`.** They get no night and no stamp, since a stamp would show a rotation
+**Fourteen more stand at `never`.** They get no night and no stamp, since a stamp would show a rotation
 that never was. So they are not in the table above, and no block below stamps them:
 
 | Leaf under `rotator/terraform/` | Repo | Secret | Restarts | At `never` until |
 | --- | --- | --- | --- | --- |
 | `3dhouse-prd/readonly` | 3DHouseDeploy | `3dhouse-db-readonly` | none | the kind also writes the copy of the password in KubeCoder's prd catalog |
 | `iot-prd/readonly` | IotDeploy | `iotsupport-db-readonly` | none | the same |
-| `pilot-dev/keycloak_client` | PilotDeploy | `keycloak-client` | `pilot-dev/deployment/pilot` and `pilot-core` | a time is set at which Pilot dev is quiet |
+| `pilot-dev/core_db` | PilotDeploy | `pilot-core-db` | `pilot-dev/deployment/pilot-core` | a time is set at which Pilot dev is quiet |
+| `pilot-dev/db` | PilotDeploy | `pilot-db` | `pilot-dev/deployment/pilot` | the same |
+| `pilot-dev/keycloak_client` | PilotDeploy | `keycloak-client` | `pilot-dev/deployment/pilot` and `pilot-core` | the same |
 | `pilot-dev/keycloak_client_projects` | PilotDeploy | `keycloak-client-projects` | `pilot-dev/deployment/pilot` and `pilot-core` | the same |
 | `pilot-dev/keycloak_client_service` | PilotDeploy | `keycloak-client-service` | `pilot-dev/deployment/pilot` and `pilot-tools` | the same |
+| `pilot-prd/core_db` | PilotDeploy | `pilot-core-db` | none today | production's Pilot is no longer held, and the promotion that ends the hold has brought the keeper and the Secret |
+| `pilot-prd/db` | PilotDeploy | `pilot-db` | `pilot-prd/deployment/pilot` | production's Pilot is no longer held |
+| `pilot-prd/keycloak_client` | PilotDeploy | `keycloak-client` | `pilot-prd/deployment/pilot` | the same |
+| `pilot-prd/keycloak_client_projects` | PilotDeploy | `keycloak-client-projects` | none today | as `pilot-prd/core_db` |
+| `pilot-prd/keycloak_client_service` | PilotDeploy | `keycloak-client-service` | `pilot-prd/deployment/pilot` | as `pilot-prd/db` |
+| `pilot-prd/keycloak_client_status_matrix` | PilotDeploy | `keycloak-client-status-matrix` | `pilot-prd/deployment/pilot-status-matrix` | as `pilot-prd/db` |
+| `pilot-prd/readonly` | PilotDeploy | `pilot-db-readonly` | none | production's Pilot is no longer held, and the kind also writes the copy in KubeCoder's prd catalog |
 
-Each is run by hand alone. The two `readonly` go with the steps in the seed's note of the catalog's
-copy, `3dhouse-prd-db-readonly-password` or `iotsupport-prd-db-readonly-password`. Pilot dev's three
-are run after the go-live ([Pilot dev's
-five](secret-rotator-post-go-live.md#4-pilot-devs-five-at-a-quiet-moment)).
+- **The two `readonly` of 3DHouse and IoTSupport** are run by hand alone, with the steps in the seed's
+  note of the catalog's copy, `3dhouse-prd-db-readonly-password` or
+  `iotsupport-prd-db-readonly-password`.
+- **Pilot's twelve** wait until after the go-live. Pilot dev's five are run by hand
+  ([Pilot dev's seven](secret-rotator-post-go-live.md#4-pilot-devs-seven-at-a-quiet-moment)). Nobody
+  runs one of production's seven while its Pilot is held ([the secrets of production's
+  Pilot](secret-rotator-post-go-live.md#2--the-secrets-of-productions-pilot)).
 
 **The plans**, against the live store:
 
 ```sh
 cd /work/Ansible && . scripts/rotator-agent.sh
-rows=$(sed -n 's/^| `\([^`/]*\)\/\([^`]*\)` | `\([^`]*\)` | \([A-Za-z0-9]*\) | `\([^`]*\)` |.*/\1 \2 \3 \4 \5/p' docs/runbooks/secret-rotator-kinds.md)
+rows=$(sed -n 's/^| `\([^`/]*\)\/\([^`]*\)` | `\([^`]*\)` | \([A-Za-z0-9]*\) | `\([^`]*\)` | `\([a-z]*\)` |.*/\1 \2 \3 \4 \5 \6/p' docs/runbooks/secret-rotator-kinds.md)
 wc -l <<<"$rows"
 leaves=$(awk '{print $1 "/" $2}' <<<"$rows" | xargs)
 iacsh <<EOF
-for l in credentials $leaves {3dhouse,iot}-prd/readonly pilot-dev/keycloak_client{,_projects,_service}; do
+for l in credentials $leaves {3dhouse,iot,pilot}-prd/readonly pilot-{dev,prd}/{core_db,db,keycloak_client{,_projects,_service}} \
+    pilot-prd/keycloak_client_status_matrix; do
   secret-rotator plan rotator/terraform/\$l; done
 EOF
 ```
 
 **Reading.** `cannot be built:`: stop and read it.
 
-- `23`: every row of the first table was read, and none of the second.
+- `24`: every row of the first table was read, and none of the second.
 - `rotator/terraform/credentials`: `manual plan of token · due <date>`, 7 days before the token
   ends. Its first step is a `you` line for the `operator.credential`.
 - Each marker of the first table: `terraform plan of <key> · due: never rotated`, the description, then
@@ -2982,58 +3006,66 @@ EOF
   - `kv.write`, one `k8s.rollout` per restart of the table, and `kv.stamp` (silent).
 
   Where nothing restarts, the `argocd.sync` itself waits for the Application to be Healthy.
-- The last five, the markers at `never`: the same steps, under `terraform plan of <key> · never due:
+- `kubecoder-prd/claude_home`, and the seven of `pilot-prd`: the description ends on `The commit goes to
+  prd, the branch production runs, and into main: no promotion is needed, and nothing else of main goes
+  along.` No other plan has that sentence.
+- The last fourteen, the markers at `never`: the same steps, under `terraform plan of <key> · never due:
   rotated by hand only`. No night takes them. Another marker that reads so has gone to `never` in the
-  seed since: take its row out of the first table, or the stagger stamps it. One of the five that
+  seed since: take its row out of the first table, or the stagger stamps it. One of the fourteen that
   reads `due: never rotated` has an interval again: give it a row, or it rotates on the first night.
 - A restart that the tables lack, or one of theirs that the plan lacks, is a workload that has
   started or stopped reading the Secret since: read it.
 
 **Each Application's source.** The commit step first reads the Application, whose hook must apply
-the marker's repo at its path from `main`. This compares each with the table:
+the marker's repo at its path, from `main` or `prd`. This compares each with the table:
 
 ```sh
 cd /work/Ansible && . scripts/rotator-agent.sh
-rows=$(sed -n 's/^| `\([^`/]*\)\/\([^`]*\)` | `\([^`]*\)` | \([A-Za-z0-9]*\) | `\([^`]*\)` |.*/\1 \2 \3 \4 \5/p' docs/runbooks/secret-rotator-kinds.md)
-awk '!seen[$1]++ {print $1, $4, $5}' <<<"$rows" | while read -r app repo path; do
+rows=$(sed -n 's/^| `\([^`/]*\)\/\([^`]*\)` | `\([^`]*\)` | \([A-Za-z0-9]*\) | `\([^`]*\)` | `\([a-z]*\)` |.*/\1 \2 \3 \4 \5 \6/p' docs/runbooks/secret-rotator-kinds.md)
+awk '!seen[$1]++ {print $1, $4, $5, $6}' <<<"$rows" | while read -r app repo path branch; do
   got=$(k -n argocd-prd get application "$app" -o json | jq -r '
     (.spec.source // first(.spec.sources[] | select(any(.helm.parameters[]?; .name == "hook.stage")))) as $s
     | def p(n): first($s.helm.parameters[] | select(.name == n) | .value) // "\"\"";
       "\($s.targetRevision) \(p("hook.repo")) \(p("hook.stage")) \(p("hook.path"))"')
-  [ "$got" = "main https://github.com/pvginkel/$repo.git ${app##*-} $path" ] && echo "ok $app" || echo "DIFFERS $app: $got"
+  [ "$got" = "$branch https://github.com/pvginkel/$repo.git ${app##*-} $path" ] && echo "ok $app $branch" || echo "DIFFERS $app: $got"
 done
 ```
 
-**Reading:** sixteen lines `ok <app>`, as on 2027-01-01. `grafana-prd` has several sources: the one
-that counts is the one that sets `hook.stage`, as the kind reads it. `DIFFERS`: another repo, path
-or branch than the table's fails that marker's commit step with `Argo Application <app>'s hook
-applies …` or `Argo Application <app> tracks …`. Stop and read it.
+**Reading:** seventeen lines `ok <app> <branch>`, as on 2027-01-01: `kubecoder-prd` on `prd`, every other
+on `main`. `grafana-prd` has several sources: the one that counts is the one that sets `hook.stage`, as
+the kind reads it. `DIFFERS`: another repo or path than the table's fails that marker's commit step with
+`Argo Application <app>'s hook applies …`, and a third branch with `Argo Application <app> tracks
+<branch>, not main or prd`. A stage that went from one of the two branches to the other still rotates,
+on the branch it now follows. Stop and read it in each case.
 
-**The keeper files.** The commit step then reads the keeper file on `main` with the token, and
-parses it:
+**The keeper files.** The commit step then reads the keeper file with the token, on the branch that the
+stage follows, and parses it:
 
 ```sh
 cd /work/Ansible && . scripts/rotator-agent.sh
-rows=$(sed -n 's/^| `\([^`/]*\)\/\([^`]*\)` | `\([^`]*\)` | \([A-Za-z0-9]*\) | `\([^`]*\)` |.*/\1 \2 \3 \4 \5/p' docs/runbooks/secret-rotator-kinds.md)
-files=$(awk '!seen[$1]++ {stage = $1; sub(/.*-/, "", stage); print $4 ":" ($5 == "\"\"" ? "" : $5 "/") "config/" stage}' <<<"$rows" | xargs)
+rows=$(sed -n 's/^| `\([^`/]*\)\/\([^`]*\)` | `\([^`]*\)` | \([A-Za-z0-9]*\) | `\([^`]*\)` | `\([a-z]*\)` |.*/\1 \2 \3 \4 \5 \6/p' docs/runbooks/secret-rotator-kinds.md)
+files=$(awk '!seen[$1]++ {stage = $1; sub(/.*-/, "", stage); print $4 ":" $6 ":" ($5 == "\"\"" ? "" : $5 "/") "config/" stage}' <<<"$rows" | xargs)
 iacsh <<EOF
 export FILES="$files"
 check 'from secret_rotator.github import GitHub
 from secret_rotator.kinds.terraform import keepers
 github = GitHub()
 github.authenticate(val("rotator/terraform/credentials#token"))
-for repo, file in (f.split(":") for f in os.environ["FILES"].split()):
-    found = github.contents(f"pvginkel/{repo}", f"{file}/rotation.tfvars", "main")
-    print(repo, file, "not found" if found is None else keepers.parse(found[0])[1])'
+for repo, branch, file in (f.split(":") for f in os.environ["FILES"].split()):
+    found = github.contents(f"pvginkel/{repo}", f"{file}/rotation.tfvars", branch)
+    print(repo, branch, file, "not found" if found is None else keepers.parse(found[0])[1])'
 EOF
 ```
 
 **Reading.**
 
-- Sixteen lines, each a repo, the keeper file's directory and `{}`: the file's keepers, none until
-  the app's first rotation.
-- `not found`: the file isn't on the repo's `main`, or the token no longer has all repositories,
-  since GitHub answers a token that lacks a private one as if the file were not there.
+- Seventeen lines, each a repo, the branch, the keeper file's directory and `{}`: the file's keepers,
+  none until the app's first rotation.
+- `KubeCoderDeploy prd config/prd not found`, as on 2027-01-01: no promotion of KubeCoder has brought
+  the file yet. It doesn't hold the kind back: [`claude-home`'s keeper
+  file](#claude-homes-keeper-file) says what to do.
+- `not found` in another line: the file isn't on that branch, or the token no longer has all
+  repositories, since GitHub answers a token that lacks a private one as if the file were not there.
   `scripts/rotator-token.py --check github-deploy` tells which. The plan would fail the same way,
   with `pvginkel/<Repo> has no <keeper file> on main, or the token in rotator/terraform/credentials
   lacks the repository`.
@@ -3042,6 +3074,58 @@ EOF
 - The read proves no write. GitHub refuses a commit without Contents' write, and that plan fails
   before anything changed.
 
+#### `claude-home`'s keeper file
+
+`kubecoder-prd/claude_home` renews the token with which the nightly backup of the Claude home is
+uploaded. Production takes its keeper, and the file `config/prd/rotation.tfvars`, with a promotion of
+KubeCoder, as every change to its Terraform. Only the renewals after that need none.
+
+**Until that promotion has come:**
+
+- **The marker is stamped with the others.** Its row has the last night of the first round, the
+  fourteenth, so the promotion has until then. Without a stamp it would be due on the kind's first
+  night already, and fail before its commit on that night and the ones after it.
+- **The operator's:** promote KubeCoder before that night, by [the
+  SOP](https://github.com/pvginkel/SOPs/blob/main/sops/kubecoder-promote-prd.md), with whatever they
+  promote next. The commit they promote has to have `config/prd/rotation.tfvars`, as the tip of `main`
+  has. Give them the date of the night. They report that it is done.
+
+**After that promotion,** read that the keeper came without a renewal:
+
+```sh
+cd /work/Ansible && . scripts/rotator-agent.sh
+k -n argocd-prd get application kubecoder-prd -o jsonpath='{.status.sync.revision} {.status.sync.status} {.status.health.status}{"\n"}'
+k -n argocd-hooks logs job/tf-presync-kubecoder-prd | sed 's/\x1b\[[0-9;]*m//g' | grep -E 'tfvars file|rotation\.tfvars|claude_home|Apply complete'
+```
+
+**Reading:**
+
+- The promoted commit, then `Synced Healthy`.
+- `with 2 tfvars file(s)`, and the `terraform … apply` line with a `-var-file` ending in
+  `config/prd/rotation.tfvars`. `with 1 tfvars file(s)`, as on 2027-01-01, is a sync from before the
+  promotion, or of a commit that lacks the file.
+- `homelab_backup_credential.claude_home[0]` and `kubernetes_secret_v1.claude_home_backup_upload[0]`,
+  each in its `Refreshing state...` line alone. A plan line of one of them, `# … will be updated
+  in-place` or `# … must be replaced`, means that the sync renewed the token: read why. The next nightly
+  backup takes the new one, so nothing has stopped.
+
+The Job holds its latest run alone. Where a later sync has replaced it, read the run of the promotion in
+Kibana or through the API ([`argocd.md`](argocd.md#a-replaced-hooks-log-kibana-or-the-api)).
+
+**Settles:** slice 078's V09, in AnsibleSpecs
+`slices/completed/078_rotation_of_a_stage_reached_by_promotion/verification.json`.
+
+**If it hasn't come on the day before the fourteenth night,** when the keeper files still read `not
+found`, stamp the marker anew with that day. Its next turn is 14 days later:
+
+```sh
+cd /work/Ansible && . scripts/rotator-agent.sh
+srviac "secret-rotator stamp rotator/terraform/kubecoder-prd/claude_home token --rotated-at $(date -u +%F)"
+```
+
+**Reading:** `rotator/terraform/kubecoder-prd/claude_home#token: rotation stamp <today>, was <date>`. Do
+the same before that turn if it is still not there.
+
 ### Before the commit
 
 **Can't be undone, the operator is asked first:** each rotation ends the credential it replaces, and
@@ -3049,19 +3133,30 @@ once a keeper is committed nothing brings the old one back.
 
 Read the plans, the sources and the keeper files again. Then stagger the first nights, on the day of
 the commit and before it (slice 048's ruling F5). A marker without a stamp is due at once, so all
-twenty-three would rotate on the kind's first three nights, and again every 14 days: ten commits a
+twenty-four would rotate on the kind's first three nights, and again every 14 days: ten commits a
 night, the cap, and one app restarted up to four times in it. Each marker is stamped as if it had
 rotated 14 days before its own first night, one night apart, in the order of the table: the Postgres
-roles, the S3 keys, the backup tokens, then the Keycloak client secrets, with `keycloak-dev` two
-nights before `keycloak-prd`.
+roles, the S3 keys, pgAdmin's client secret, the backup tokens, then the other Keycloak client secrets,
+with `keycloak-dev` two nights before `keycloak-prd`. The last of the backup tokens is `claude-home`'s,
+on the fourteenth night, since [it may wait for a promotion](#claude-homes-keeper-file).
 
-Twenty-three markers don't fit in fourteen nights, so the last nine share the first nine, each with
-another app's credential. They are all Keycloak client secrets: DHCPApp's shares the night of
-ElectronicsInventory's database password, ElectronicsInventory's that of IoTSupport's,
-FieldnotesApp's that of `keycloak-dev`'s, ZigbeeControl's that of Guacamole's, IoTSupport's admin
-client's that of `keycloak-prd`'s, and Grafana's that of 3DHouse's. Then 3DHouse's shares the night
-of ElectronicsInventory's S3 key, FileXfer's that of IoTSupport's, and RecipeImportServer's that of
-3DHouse's. A rotation stamps the night it runs, so the interval keeps them apart.
+Twenty-four markers don't fit in fourteen nights, so the last ten share the first ten, each with
+another app's credential. They are all Keycloak client secrets:
+
+| Night | The Keycloak client secret of | Shares it with |
+| --- | --- | --- |
+| 1 | IoTSupport | ElectronicsInventory's database password |
+| 2 | DHCPApp | IoTSupport's database password |
+| 3 | ElectronicsInventory | `keycloak-dev`'s database password |
+| 4 | FieldnotesApp | Guacamole's database password |
+| 5 | ZigbeeControl | `keycloak-prd`'s database password |
+| 6 | IoTSupport, its admin client | 3DHouse's database password |
+| 7 | Grafana | ElectronicsInventory's S3 key |
+| 8 | 3DHouse | IoTSupport's S3 key |
+| 9 | FileXfer | 3DHouse's S3 key |
+| 10 | RecipeImportServer | the S3 reader of the storage mirror |
+
+A rotation stamps the night it runs, so the interval keeps them apart.
 
 `first` is the date of the kind's first night: the one after the commit, whose build and image
 rebuild finish that day.
@@ -3069,7 +3164,7 @@ rebuild finish that day.
 ```sh
 cd /work/Ansible && . scripts/rotator-agent.sh
 first=<YYYY-MM-DD>
-rows=$(sed -n 's/^| `\([^`/]*\)\/\([^`]*\)` | `\([^`]*\)` | \([A-Za-z0-9]*\) | `\([^`]*\)` |.*/\1 \2 \3 \4 \5/p' docs/runbooks/secret-rotator-kinds.md)
+rows=$(sed -n 's/^| `\([^`/]*\)\/\([^`]*\)` | `\([^`]*\)` | \([A-Za-z0-9]*\) | `\([^`]*\)` | `\([a-z]*\)` |.*/\1 \2 \3 \4 \5 \6/p' docs/runbooks/secret-rotator-kinds.md)
 stamps=$(i=0; while read -r app keeper key _; do
   day=$(date -d "$first $((i % 14 - 14)) days" +%F); i=$((i + 1))
   echo "secret-rotator stamp rotator/terraform/$app/$keeper $key --rotated-at $day"; done <<<"$rows")
@@ -3080,12 +3175,12 @@ iacsh <<<"$plans"
 
 **Reading.**
 
-- Twenty-three lines `rotator/terraform/<leaf>#<key>: rotation stamp <date>, was none`: the first dated
-  14 days before `first`, each next one a day later, and the last nine dated as the first nine.
+- Twenty-four lines `rotator/terraform/<leaf>#<key>: rotation stamp <date>, was none`: the first dated
+  14 days before `first`, each next one a day later, and the last ten dated as the first ten.
   `--rotated-at` takes no date after today, so `first` is at most a day out. An `error:` line wrote
   nothing for that marker: section 6 of the go-live makes its leaf and key.
-- Twenty-three lines `terraform plan of <key> · due <date>`, from `first` to 13 days after it, in the
-  same order, the last nine due on `first` and the eight nights after it.
+- Twenty-four lines `terraform plan of <key> · due <date>`, from `first` to 13 days after it, in the
+  same order, the last ten due on `first` and the nine nights after it.
 
 Then commit `terraform` into `kinds_enabled`, alone. If the night of `first` still ran an earlier
 commit, by the console's first line, it ran without the kind: stamp again before the next night,
@@ -3093,13 +3188,13 @@ with that night as `first`. The lines then read `was <date>`.
 
 ### First night
 
-- One marker rotates a night, two on each of the first nine nights and on each fourteenth night after
+- One marker rotates a night, two on each of the first ten nights and on each fourteenth night after
   one of them. Then each one 14 days after its rotation.
 - The cap of 10 rotations a night holds for all kinds together. A marker past it reads `not started:
   past the cap of 10`, rotates the next night, and keeps that day from then on.
 - The commit, `rotate <keeper> (secret-rotator)`, starts the Application's auto-sync. Where no sync
-  of it has started within a minute, the step requests one itself, of the head of `main`. It waits
-  15 minutes at most.
+  of it has started within a minute, the step requests one itself, of the head of the branch that the
+  Application follows. It waits 15 minutes at most.
 - From the hook's re-mint until the restart is Ready, the app's new database connections fail, its
   S3 requests, or its sign-in (slice 048's ruling D1).
 - The CronJobs take a new S3 reader key or backup token at their next run. A backup token's scope
@@ -3107,12 +3202,13 @@ with that night as `first`. The lines then read `was <date>`.
 - The first round takes fourteen nights. How each of its nights is read, and how a plan that failed
   is taken up, is in [the first round of
   `terraform`](secret-rotator-post-go-live.md#the-first-round-of-terraform), which also settles
-  slice 048's V16.
+  slice 048's V16 and slice 078's V10.
 
 ### When it fails
 
 A plan that fails before its commit is rolled back, and nothing changed. One that fails after it is
-not rolled back: a keeper mints a new credential, and nothing undoes that. It stays stopped for
+not rolled back: a keeper mints a new credential, and nothing undoes that. Nor is one whose commit is
+in `main` and not yet on `prd`, for a stage that follows `prd`. Such a plan stays stopped for
 `secret-rotator run <leaf>`: [how a `terraform` plan
 fails](secret-rotator-post-go-live.md#how-a-terraform-plan-fails) says how to find the cause and
 take it up.
