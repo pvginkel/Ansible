@@ -4,9 +4,9 @@ The Notifications platform: ntfy and the notification bridge in one pod, the Dep
 `notifications` in `notifications-prd`, which Argo CD deploys from
 [NotificationsDeploy](https://github.com/pvginkel/NotificationsDeploy). A sender holds a
 registration's token and submits to the bridge's API, and the bridge delivers to the
-registration's ntfy topic, its Telegram chats or both. Every registration has ntfy; only
-`kubecoder` and `kubecoder-dev` have Telegram as well, since `jenkins` and `alertmanager` went to
-ntfy alone on 2026-11-06. Read this to seed the platform's two
+registration's ntfy topic, its Telegram chats or both. Every registration but `kerstdiner` has
+ntfy. `kubecoder` and `kubecoder-dev` have Telegram as well, and `kerstdiner` has Telegram alone.
+Read this to seed the platform's two
 OpenBao leaves, to subscribe a phone, to add a registration, to seed the Jenkins adapter's leaf,
 when `NtfyDown`, `NotificationBridgeDown`, `NotificationDeliveryFailing` or
 `AlertmanagerWebhookFailing` fires, and to restore the platform.

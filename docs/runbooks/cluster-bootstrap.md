@@ -81,7 +81,9 @@ passes the hook `hook.path`, as Argo does.
 ## Procedure
 
 1. **External Secrets' AppRole.** Stage the one Secret External Secrets cannot make for
-   itself. The values are in RoboForm under "OpenBao eso AppRole":
+   itself. The values are in RoboForm under "OpenBao eso AppRole". Once SecretRotator has rotated
+   the role, the secret_id there is a destroyed one: mint one for `eso` alone with the playbook
+   ([`openbao.md`](openbao.md#5--rotation) §5, AppRole secret-ids):
 
    ```sh
    cexec iac kubectl $KC create namespace external-secrets-prd

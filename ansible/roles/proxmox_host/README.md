@@ -44,7 +44,7 @@ proxmox_host_backup_mailto: pvginkel@gmail.com
 ssh root@pve passwd pvginkel
 ```
 
-(Per-node, not cluster-wide — `/etc/shadow` is local.) The repo holds no password.
+(Per-node, not cluster-wide — `/etc/shadow` is local.) The repo holds no password. It is the password of the operator's Linux account on every host, which SecretRotator's `operator-password` kind renews every 365 days, so a login as `pvginkel@pam` takes the new one too ([`bootstrap` role](../bootstrap/README.md#first-login-caveat-for-pvginkel)).
 
 ## pveproxy TLS
 

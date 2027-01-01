@@ -457,23 +457,32 @@ stops it at once. Bringing it up is
 
 The nightly run skips a due plan whose rollout targets are not Ready
 with their Argo Application Healthy, or whose Argo Application to sync
-(every `terraform` plan has one) is not Synced and Healthy. A plan with
-a step on the dev cluster — the `k8s-sa-token` plans of the KubeCoder
-catalog's `kubeconfig` and `kubeconfig-dev-write`, and the dev plans of
-`cephx` and `rgw-admin` — starts with `vm.start`: it starts srvk8sdev,
-off by default, through its PVE node if it is stopped, then waits up to
-15 min until what the plan acts on in it answers. Once the plan is
-done, rolled back or stopped failed, the rotator shuts srvk8sdev down
+(every `terraform` plan has one) is not Synced and Healthy.
+
+A plan with a step on a VM that may be off starts with a `vm.start` of
+that VM:
+
+- srvk8sdev, off by default: the plans with a step on the dev cluster,
+  which are the `k8s-sa-token` plans of the KubeCoder catalog's
+  `kubeconfig` and `kubeconfig-dev-write`, the dev plans of `cephx` and
+  `rgw-admin`, and the `approle` plan of `rotator/approle/eso-dev`;
+- srvk8sdev and wrkdev, which runs by default: the plans of `ssh-key`
+  and `operator-password`. `ssh-key` has the scratch VMs too, while
+  they exist.
+
+It starts the VM through its PVE node if it is stopped, then waits up
+to 15 min until what the plan acts on in it answers. Once the plan is
+done, rolled back or stopped failed, the rotator shuts the VM down
 again if the plan started it; one it found running stays running. If
-dev does not answer within the 15 min, the nightly run skips the plan,
-and `run <leaf>` fails it. A skipped plan changes nothing and rolls
-nothing back. The standing card lists it with the reason, Telegram
-does not, and it is due again the next night;
+the VM does not answer within the 15 min, the nightly run skips the
+plan, and `run <leaf>` fails it. A skipped plan changes nothing and
+rolls nothing back. The standing card lists it with the reason,
+Telegram does not, and it is due again the next night;
 `secret-rotator run <leaf>` runs it by hand.
 
-A VM that the rotator started and could not shut down, srvk8sdev or a
-scratch VM of the `ssh-key` plan, stays the rotator's until it is
-down; the rotation itself stands. The rotator tries again when the
+A VM that the rotator started and could not shut down, srvk8sdev,
+wrkdev or a scratch VM, stays the rotator's until it is down; the
+rotation itself stands. The rotator tries again when the
 next plan with a step on that VM ends, and after the plans of every
 nightly run, but for a dry run. Until it is down, each night has it on
 the standing card under *VMs left up*, with the day of the first
@@ -535,7 +544,9 @@ ssh -t ansible@srviac secret-rotator-ui                                # every p
 
 A plan with an operator step runs only by hand: a `manual` or
 `external` key's (below), the `iac-agent` and `openbao-admin`
-AppRoles', and one whose activation has a `manual:` text, such as
+AppRoles', those of `pve-root-password`, `operator-password`,
+`step-ca-password` and the personal Samba account, and one whose
+activation has a `manual:` text, such as
 `eso/prd/argocd/prd/webhook`'s. The nightly run starts no such plan;
 it marks the leaf manual-due and says so in Telegram.
 `secret-rotator ui` is where they are worked. It lists every such plan, due or not: the plans in flight
@@ -577,7 +588,9 @@ and writes no value: [`external-key-due.md`](external-key-due.md).
   secret_id that expires after four times the role's interval, and
   never sooner than 90 days, and records that date as the key's
   `expires_at`. It proves the new secret_id with a login, delivers
-  it, then destroys the one the consumer held. Every
+  it, then destroys the one the consumer held. `eso-dev`'s goes into
+  the Secret on the dev cluster, and its old one is destroyed once
+  dev's external-secrets has restarted and synced with the new. Every
   AppRole keeps `secret_id_ttl` `0`. A role's first secret_id, and
   recovery (§3), go through the playbook instead:
 
@@ -891,12 +904,14 @@ Escape hatches:
 
 Bootstrap-tier reminder: each cluster's ESO AppRole `secret_id`
 (`eso` on the prd cluster, `eso-dev` on the dev cluster) reaches
-ESO via the hand-staged `openbao-eso-approle` Secret in that
-cluster's ESO namespace (`external-secrets-prd` on prd) — not via ESO. Losing that
-Secret (or rotating the AppRole's secret_id in OpenBao without
-re-staging) breaks that cluster's ESO until you re-create it. The
-secret_ids live in Roboform under "OpenBao eso AppRole" and
-"OpenBao eso-dev AppRole".
+ESO via the `openbao-eso-approle` Secret in that cluster's
+`external-secrets-prd` namespace — not via ESO. It is staged by hand
+once, and the rotator's `approle` kind writes each new secret_id into
+it. Losing that Secret (or minting a secret_id by the playbook and
+destroying the old one without re-staging) breaks that cluster's ESO
+until you re-create it: with the secret_ids in Roboform, "OpenBao eso
+AppRole" and "OpenBao eso-dev AppRole", only until the rotator's first
+rotation of the role, and after that with one the playbook mints (§5).
 
 ## Drill log
 

@@ -19,7 +19,9 @@ The role does not set a password for `pvginkel`. Ubuntu `useradd` locks the acco
 sudo passwd pvginkel
 ```
 
-Set the password to whatever the operator uses for interactive `sudo`. This is a one-time step per host and not automated intentionally — no long-lived secret ends up in the repo or in Ansible.
+Set it to the password the operator uses for interactive `sudo`, the same on every host. Neither this repo nor Ansible holds it.
+
+On the hosts of the prd inventory's group `operator_password`, SecretRotator's `operator-password` kind renews it every 365 days: the operator types one new password in `secret-rotator ui`, and it goes onto all of them and into OpenBao `kv/rotator/operator-password`. A host added to one of that group's child groups is in the next renewal. See [`secret-rotator-kinds.md` § `operator-password`](../../../docs/runbooks/secret-rotator-kinds.md#operator-password).
 
 ## SSH key rotation
 

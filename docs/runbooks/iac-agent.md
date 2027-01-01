@@ -234,13 +234,21 @@ SecretRotator's `pve-root-password` kind rotates it from `secret-rotator ui`, on
 
 ### State encryption keypair (SOPS/age)
 
-`TF_BACKEND_HTTP_SOPS_AGE_RECIPIENTS` (the public half, a literal in `/etc/iac/secrets.yaml`) and `SOPS_AGE_KEY` (the private half, `!bao kv/iac/tf-backend#age_secret_key`) are one keypair. D32 makes that an estate invariant rather than a detail: `iac` and the Argo CD PreSync hook both write `pvginkel/TerraformState`, so a second keypair would leave state one side cannot decrypt.
+`TF_BACKEND_HTTP_SOPS_AGE_RECIPIENTS` (the public half, a literal in `/etc/iac/secrets.yaml`) and `SOPS_AGE_KEY` (the private half, `!bao kv/iac/tf-backend#age_secret_key`) are one keypair. D32 makes that an estate invariant rather than a detail: everything that writes `pvginkel/TerraformState` uses it, and a second keypair would leave state the others cannot decrypt.
+
+The public half is no secret, so each writer has it as a literal in its own settings, not from OpenBao:
+
+- srviac: `/etc/iac/secrets.yaml`;
+- the Argo CD PreSync hook: ArgoCDDeploy `config/prd/values.yaml`;
+- KubeCoder's Terraform service: KubeCoderDeploy `chart/values.yaml`, which reaches production with a promotion ([until then](secret-rotator-go-live.md#6--the-annotations-and-the-first-stamps) production takes it from OpenBao);
+- a workstation: this repository's `scripts/tf-backend.sh`.
 
 **Where the tools are.** `sops` (pinned from its GitHub release) and `age`/`age-keygen` (from the archive) are in the `iac` image, `support/iac-image/Dockerfile` — so on `srviac` via `iac -c`, in the `IaC/*` pipelines, and on `wrkdev` via `docker run registry:5000/iac`. No separate install anywhere. Note the image carries **no `bao` CLI** — `iac-impl` resolves OpenBao through its Python client — so anything needing `bao` and `age-keygen` in one pipeline runs from the KubeCoder `iac` toolchain (`cexec iac`) instead, which has both. terraform-backend-git bundles its own sops+age and uses those; these CLIs exist for the by-hand paths below.
 
-**Reading the recipient** is the usual need — every new consumer takes it as a plaintext literal, and it is a public key, not a secret:
+**Reading the recipient** is the usual need, since every new consumer takes it as a plaintext literal. From this repository, and as srviac has it:
 
 ```
+grep '^recipient=' scripts/tf-backend.sh
 ssh srviac 'sudo grep -A1 TF_BACKEND_HTTP_SOPS_AGE_RECIPIENTS /etc/iac/secrets.yaml'
 ```
 
@@ -256,7 +264,7 @@ Pipe it; never `bao kv get` first and paste, which puts the private key in scrol
 
 **Decrypting a state file by hand** is `TerraformState/README.md` §"Decrypting state by hand". It needs `sops`, not `age`: state is a sops envelope encrypted to an age recipient, and `age -d` cannot parse it. On `srviac` the key should already be present — `secrets.yaml` carries `SOPS_AGE_KEY` as a `!bao` ref and `iac-impl` resolves it into every run's environment — so `iac -c 'sops -d --input-type json --output-type json prd/terraform.tfstate'` ought to need no by-hand credential read at all. Verify that on first use; it has not been exercised.
 
-**Rotation is not a paste.** Every tfstate already in `TerraformState` is encrypted to the current recipient, so swapping both halves at once orphans all existing state. The shape to use instead is a transition: encrypt to old *and* new (the variable is `RECIPIENTS`, plural — sops takes a comma-separated age list, and `SOPS_AGE_KEY` takes multiple identities), let every state get rewritten by a normal apply, then drop the old. Dry-run it against one throwaway state before touching prd — this path has not been exercised either.
+**Rotation is not a paste.** Every tfstate already in `TerraformState` is encrypted to the current recipient, so swapping both halves at once orphans all existing state. The shape to use instead is a transition, in every writer's settings above: encrypt to old *and* new (the variable is `RECIPIENTS`, plural — sops takes a comma-separated age list, and `SOPS_AGE_KEY` takes multiple identities), let every state get rewritten by a normal apply, then drop the old. Dry-run it against one throwaway state before touching prd — this path has not been exercised either.
 
 ### Ansible SSH key (`id_ed25519_ansible`)
 
