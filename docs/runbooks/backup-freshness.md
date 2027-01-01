@@ -71,9 +71,7 @@ With 52 h, one missed night stays quiet and two in a row alert. `openbao` has tw
 alerts only once both have failed for that long.
 
 `srviac-secrets` holds srviac's `/etc/iac/secrets.yaml` with each OpenBao reference's value in its
-place, for [`iac-cold-boot.md`](iac-cold-boot.md). Its folder is empty, and nothing watches it, until
-the first nightly run, in section 7 of
-[`secret-rotator-go-live.md`](secret-rotator-go-live.md#7--iacscheduled-secret-rotation).
+place, for [`iac-cold-boot.md`](iac-cold-boot.md).
 
 What Prometheus sees, what `backup-server` serves, and what is on Drive:
 

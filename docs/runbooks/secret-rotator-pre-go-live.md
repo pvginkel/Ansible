@@ -11,7 +11,7 @@ order, one at a time:
    the seed, so they come before the counts.
 4. [The SSH host CA](#4-the-ssh-host-ca).
 5. [The counts and lists, and the seed kept still](#5-the-counts-and-lists-and-the-seed-kept-still).
-   Done. Nobody changes the seed until section 6 of the go-live is done.
+   Done. The seed may change again since 2027-01-01, when section 6 of the go-live was done.
 6. [The gate](#6-before-section-1-of-the-go-live).
 
 An agent runs every step without the mark **The operator's**, by the
@@ -674,9 +674,9 @@ of the go-live has its hash. On that day OpenBao had nothing left of what had to
 three age keys. The block of the counts printed 284 keys, the seed's 282 with those three, less one: until
 W1, jenkins-mcp's leaf has `authorization` in place of `token` and `user`.
 
-What is left of this section is [the rule](#the-rule), whose check is run twice more. The rest stands for
-when that check reads a line: then all of it is done again, and this note gets the new day, hash and
-numbers.
+Nothing is left of this section. Section 6 of the go-live ran on that seed on 2027-01-01, so [the
+rule](#the-rule) no longer holds and the seed may change. The counts block stays of use after such a
+change, for the passages below that still have a number or a list.
 
 **Waits on** section 3, on every other change to the seed that is under way, and on the deletes that
 [this check](#what-has-to-be-out-of-openbao-first) shows. The runbooks hold numbers and lists taken
@@ -828,9 +828,10 @@ the block above printed.
 
 #### The rule
 
-From here until section 6 of the go-live is done, nobody changes the seed. A leaf that
-somebody adds to OpenBao meanwhile waits. Check it before section 1 of the go-live and again before
-its section 6, with the hash that section 6 names:
+**Over since 2027-01-01, 18:48 UTC,** when section 6 of the go-live was done. It was: from here until
+that section is done, nobody changes the seed, and a leaf that somebody adds to OpenBao meanwhile waits.
+It was checked before section 1 of the go-live and again before its section 6, with the hash that
+section 6 names:
 
 ```sh
 git -C /work/SecretRotator fetch -q && git -C /work/SecretRotator log --oneline <hash>..origin/prd -- src/secret_rotator/seed.yaml

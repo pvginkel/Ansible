@@ -30,11 +30,13 @@ rotation as the rotator does it.
 - [The dry-run week](#the-dry-run-week)
 - [Going live](#going-live)
 
-**Where it stands, 2027-01-01.** Sections 1, 2, 3 and 5 are done, and W1 up to and with its merge. Each
-has its own note, and none of their blocks is run again. Next, once the operator has said yes to
-https://pilot.ginbov.nl/projects/secret-rotation/items/150: [section 4](#4--the-telegram-bot-and-its-chat)
-from its commit with the chat's id, W1 from [the stored header's
-removal](#w1--jenkins-mcps-header-becomes-a-template), then sections 6 and 7.
+**Where it stands.** Sections 1 to 7 and W1 were done on 2027-01-01. Each has its own note, and none of
+their blocks is run again. The rotator runs every night at 05:30 UTC, in dry run.
+
+- **The operator has one step left:** the opening of [the first
+  file](#7--iacscheduled-secret-rotation) with the backups' age key. The dry-run week doesn't wait for
+  it. It is best done before the first live night.
+- **Next is [the dry-run week](#the-dry-run-week).** Its first night is that of 2027-01-02.
 
 ## Who does what
 
@@ -44,15 +46,16 @@ writes, and passing a secret from one place to another unseen. Ansible's `CLAUDE
 rules for all other work.
 
 **The operator's** steps carry that mark, with what they do and what they report. In this runbook
-two are left that must be done: their opening of the first backup in [section
-7](#7--iacscheduled-secret-rotation), and their entry of a password in [the dry-run
-week](#the-dry-run-week). Their sitting of 2026-12-31 made the tokens and the Keycloak clients.
+one is left that must be done: their opening of the first backup in [section
+7](#7--iacscheduled-secret-rotation). Their sitting of 2026-12-31 made the tokens and the Keycloak
+clients, and on 2027-01-01 they entered their Linux password in OpenBao.
 Theirs again are a token that turns out wrong (sections 4 and 5), the few steps marked in
 the other three runbooks, and always the promotion of KubeCoder: only the operator runs
 `KubeCoder/Promote-PRD`.
 
 **Can't be undone, the operator is asked first,** marks these, whatever else an agent may do by
-itself. One question covers all that is due at that moment:
+itself. One question covers all that is due at that moment. The operator said yes to the first three on
+2027-01-01, https://pilot.ginbov.nl/projects/secret-rotation/items/150, and they are done:
 
 - [section 4](#4--the-telegram-bot-and-its-chat): the chat's id, published in a public repository;
 - [W1](#w1--jenkins-mcps-header-becomes-a-template): jenkins-mcp's stored header, removed;
@@ -365,6 +368,9 @@ grep -c ': missing$' /tmp/audit.txt; grep -vE ': (missing|stale: .*)$' /tmp/audi
 
 ## 4 — The Telegram bot and its chat
 
+**Done on 2027-01-01.** The chat's id is in SecretRotator since `9208eb9`. Its build, `IaC/SecretRotator`
+#80, published the dashboard, and the `iac` image has had the id since 18:47 UTC.
+
 The bot exists since 2026-12-31, is in the Homelab Alerts group, which Telegram shows as `Alerts`, and
 its token is in `rotator/telegram`. Check it:
 
@@ -469,9 +475,10 @@ takes the oldest open `ANS` card that carries it as the standing card, and rewri
 
 ## W1 — jenkins-mcp's header becomes a template
 
-**Done on 2027-01-01 up to and with the merge,** HomelabAppsDeploy `403f198`. The leaf has all four keys
-since its version 2, and the Secret is built from `user` and `token`, byte for byte what it was. Jenkins
-and jenkins-mcp didn't restart. What is left starts at "Can't be undone" below.
+**Done on 2027-01-01.** The merge is HomelabAppsDeploy `403f198`, and its branch is gone from GitHub. The
+leaf is at version 3, without the stored header. The Secret is built from `user` and `token`, byte for
+byte what it was, and Jenkins takes it as `admin`. Jenkins and jenkins-mcp didn't restart. None of the
+blocks below is run again.
 
 This goes before section 6. The seed has no entry for the header that jenkins-mcp's leaf stores as
 `authorization`, so section 6 would give it the leaf's kind, `random`. That kind is already on, and its
@@ -548,6 +555,13 @@ alive. It is revoked after the go-live.
 and `token`.
 
 ## 6 — The annotations, and the first stamps
+
+**Done on 2027-01-01.** The apply of 18:48 UTC patched 172 leaves, 40 of them new marker leaves, and the
+dry run after it had 0 to patch. All 16 stamps are written. The audit has one finding left, the missing
+entry of `jenkins/kubecoder-test-bot`. What the apply removed is in `dry-run.txt`, and as JSON in
+`metadata-before.json`, both in `~/.pilot-xfer/secret-rotation/annotate`, in the home that every
+environment shares. Keep them. None of the blocks below is run again, but for the apply on its own, when
+the seed has changed.
 
 The seed is the one SecretRotator's `prd` carries, transcribed from the catalog. Its apply makes each
 seed leaf's custom metadata exactly the layout of design §5: one `rotation_<key>` entry per data key,
@@ -761,6 +775,11 @@ From here the seed may change again.
 
 ## 7 — `IaC/Scheduled Secret Rotation`
 
+**Done on 2027-01-01, but for the operator's opening of the first file,** below. Build #1, a dry run, was
+`SUCCESS` at 18:56 UTC, with both backups on Drive. It made the standing card, and its digest had 25
+rotations that it would have done. The job's trigger is 05:30 UTC, and the silence on
+`SecretRotatorStale` is expired. The job exists: don't create it again.
+
 Last, once the sections before it are done: the job's first build runs the rotator, and every run ends
 with a backup. So backup-server has to have the two scopes it goes to, `openbao` and `srviac-secrets`:
 
@@ -877,7 +896,9 @@ EOF
 
 **The first file, opened with the real key. The operator's,** once: nobody has opened a file of
 `srviac-secrets` with the backups' age key yet, and a cold boot rests on it. First read how many
-entries it must have. This prints the number alone:
+entries it must have. On 2027-01-01 it was 24, and the first file is
+`20270101T185605Z_secrets.yaml.age`. Each night adds a file, and the number changes only with srviac's
+own. This prints the number alone:
 
 ```sh
 cd /work/Ansible && . scripts/rotator-agent.sh
@@ -897,11 +918,6 @@ touches nothing on srviac:
    in RoboForm is not the backups' key. That goes before everything else, since no backup opens
    then.
 4. They run `unset age_key; rm "$file"`, and report the number or the error.
-
-**The pages for the time before it.** The first backup is there. Delete the section `Before the
-rotator's first run` from [`iac-cold-boot.md`](iac-cold-boot.md), and in
-[`backup-freshness.md`](backup-freshness.md) the sentence that the folder of `srviac-secrets` is
-empty until the first nightly run. Commit and push.
 
 **The alert.** `SecretRotatorStale` has a silence since before the go-live, because no nightly run had
 pushed yet. Left in place, it hides the one alert that says the nightly job stopped. A few minutes after
@@ -972,8 +988,9 @@ check" of the kind's section in [`secret-rotator-kinds.md`](secret-rotator-kinds
 2. [`jenkins-token`](secret-rotator-kinds.md#jenkins-token): infra-statistics' own token leaf.
 3. [`keycloak-client`](secret-rotator-kinds.md#keycloak-client): its two logins, and OpenBao's OIDC client
    secret.
-4. [`operator-password`](secret-rotator-kinds.md#operator-password): **the operator's** entry of their
-   present password in OpenBao. No renewal of it can start before.
+4. [`operator-password`](secret-rotator-kinds.md#operator-password): done on 2027-01-01, before the week:
+   the operator's entry of their present password, its annotation, the plan, and the check on the 13
+   hosts.
 5. [The annotations of the new leaves](#the-annotations-of-the-new-leaves), below.
 6. Every other kind of [§ The order](#the-order), top to bottom: its plan and its check.
 7. [The Ceph kinds](secret-rotator-kinds.md#the-ceph-checks), prd's checks, then dev's with srvk8sdev up.
@@ -982,10 +999,9 @@ A check that fails is mended in this week, or its kind doesn't go on when its tu
 
 ### The annotations of the new leaves
 
-Preparations 2 to 4 store `eso/prd/infra-statistics/prd/jenkins`, `rotator/oidc-auth-client` and
-`rotator/operator-password`. Until this apply, the audit and the nightly card report their keys as
-`rotation_<key>: missing`, which touches no enabled kind. It doesn't wait for the operator: a leaf that
-comes later has the apply run once more.
+Preparations 2 and 3 store `eso/prd/infra-statistics/prd/jenkins` and `rotator/oidc-auth-client`. Until
+this apply, the audit and the nightly card report their keys as `rotation_<key>: missing`, which touches
+no enabled kind.
 
 ```sh
 cd /work/Ansible && . scripts/rotator-agent.sh
@@ -994,30 +1010,25 @@ srviac 'secret-rotator annotate' > /tmp/annotate.txt; grep -vE '^  ' /tmp/annota
 
 **Reading.**
 
-- The three leaves alone, each with an `add` per key and `set     max_versions=20  (was 0)`, and no
-  `change`, `remove` or `create`. `rotator/operator-password` isn't among them when section 6's apply
-  covered it, and reads `absent from the store` while the operator hasn't entered it. Another leaf is one
-  whose entry in the seed changed since section 6: read what changed before you apply it.
+- The two leaves alone, each with an `add` per key and `set     max_versions=20  (was 0)`, and no
+  `change`, `remove` or `create`. Another leaf is one whose entry in the seed changed or was added since
+  section 6, as `jenkins/kubecoder-test-bot`'s will be: read what changed before you apply it.
 - No `cannot write:`, `no kind in the seed` or `named in the seed, not held by the leaf` line, and of
   `takes the leaf's default` only section 6's: the seven, and the Terraform states' public key where it is
-  still in OpenBao. `no kind in the seed, no entry: rotator/operator-password#<name>`: the operator gave
-  the key another name than `password`, and enters it again.
+  still in OpenBao.
 
 ```sh
 cd /work/Ansible && . scripts/rotator-agent.sh
 srviac 'secret-rotator annotate --apply' | grep -E '^(patching|patched|created|stopped|cannot)'
 srviac 'secret-rotator annotate' | tail -n 1
 srviac 'secret-rotator audit' | grep -E '^(rotator/|iac/rotator-|eso/prd/infra-statistics/prd/jenkins)'
-srviac 'secret-rotator plan rotator/operator-password' | grep 'plan of'
 ```
 
 **Reading:** one `patched <leaf>` line per leaf. The dry run after it reads `would patch (dry run; --apply
-writes) 0 leaf(s), …`. The audit names none of these leaves. Last, `operator-password plan of password ·
-due: never rotated · type the new password`: the renewal is in the operator's screen now.
+writes) 0 leaf(s), …`. The audit names none of these leaves.
 
 None is stamped. Each carries an existing credential over, so it falls due at once when its kind goes on,
-and its first rotation replaces the credential. That of `rotator/operator-password` is the operator's, by
-hand.
+and its first rotation replaces the credential.
 
 ## Going live
 

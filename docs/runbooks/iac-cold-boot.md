@@ -21,13 +21,6 @@ Design context: "Runtime secrets — IaC agent resolver" in
 [`/work/AnsibleSpecs/decisions.md`](../../../AnsibleSpecs/decisions.md) and
 [`iac-secrets-resolver.md`](../../../AnsibleSpecs/slices/completed/iac-secrets-resolver.md).
 
-## Before the rotator's first run
-
-Until SecretRotator has run on srviac once, there is no such backup. Then every value is put into the
-file by hand, as [this page had it before](https://github.com/pvginkel/Ansible/tree/9b1813244c791a7bcab642a03d57b38701dcb0ff/docs/runbooks/iac-cold-boot.md).
-Section 7 of [the go-live](secret-rotator-go-live.md#7--iacscheduled-secret-rotation) takes this
-passage out once the first backup is there.
-
 ## 1 — Decrypt the newest backup
 
 All commands of this page run in one bash shell on the machine you work from, not on srviac: wrkdev,

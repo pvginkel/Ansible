@@ -2480,6 +2480,10 @@ before the first one, and only the operator can enter it.
 
 ### Prepare
 
+**Done on 2027-01-01.** The operator entered it, at version 1, and its key is named `password`. Section
+6 of the go-live gave the leaf its entry. What is left is [the renewal](#the-renewal-by-hand), when it
+suits the operator.
+
 **The operator's**, once, in the dry-run week: they enter the present password in OpenBao, in the
 browser. No agent types, copies or reads it.
 
@@ -2527,6 +2531,10 @@ leaf(s), …`. Don't stamp the key: without a stamp the first renewal is due at 
 now stands in the operator's screen, from the screen's next start on.
 
 ### Plan and check
+
+**Seen on 2027-01-01, 18:59 UTC:** the plan reads as below, and each of the 13 hosts let the rotator in.
+srvk8sdev was off, was started for it, and is off again. Run it again when a host was rebuilt or added
+since. The plan makes the same check by itself.
 
 ```sh
 cd /work/Ansible && . scripts/rotator-agent.sh
