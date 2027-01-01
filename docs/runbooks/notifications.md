@@ -7,9 +7,9 @@ registration's token and submits to the bridge's API, and the bridge delivers to
 registration's ntfy topic, its Telegram chats or both. Every registration but `kerstdiner` has
 ntfy. `kubecoder` and `kubecoder-dev` have Telegram as well, and `kerstdiner` has Telegram alone.
 Read this to seed the platform's two
-OpenBao leaves, to subscribe a phone, to add a registration, to seed the Jenkins adapter's leaf,
-when `NtfyDown`, `NotificationBridgeDown`, `NotificationDeliveryFailing` or
-`AlertmanagerWebhookFailing` fires, and to restore the platform.
+OpenBao leaves, to rotate one ntfy user's password, to subscribe a phone, to add a registration, to
+seed the Jenkins adapter's leaf, when `NtfyDown`, `NotificationBridgeDown`,
+`NotificationDeliveryFailing` or `AlertmanagerWebhookFailing` fires, and to restore the platform.
 
 The pod, its Services and its Secrets are in NotificationsDeploy's
 [README](https://github.com/pvginkel/NotificationsDeploy/blob/main/README.md). The bridge's API is
@@ -21,11 +21,13 @@ The design is NotificationsSpecs `handovers/ntfy-notifications-2026-10-10.md`, �
 ## Conventions
 
 - **The operator's keystroke.** Every OpenBao write and every `kubectl` write is the operator's.
-- **No secret on a screen, on a command line or in shell history.** A generated value is held in
-  a shell variable inside a `( … )` subshell, which ends with the block, and reaches OpenBao on
-  stdin. jq takes the values from its environment, never from its arguments. One step prints a
-  secret, because it has to: [Subscribing a phone](#subscribing-a-phone) shows a user's
-  `<user>-password`, which is typed into the phone.
+- **No secret on a screen, on a command line or in shell history.** A generated or entered value is
+  held in a shell variable inside a `( … )` subshell, which ends with the block, and reaches
+  OpenBao on stdin. jq takes the values from its environment, never from its arguments. Two steps
+  print a secret, because they have to: [Subscribing a phone](#subscribing-a-phone) shows a user's
+  `<user>-password`, which is typed into the phone, and
+  [Rotating one user's password](#rotating-one-users-password) generates a new one, which its block
+  and SecretRotator both ask for.
 - **Shell.** Set this up in each bash shell that runs these steps, in the KubeCoder pod. Re-source
   `bao-login.sh` once `bao` answers `permission denied`, which means its token has expired.
 
@@ -160,7 +162,8 @@ restart, and the commands below answer `Error from server (NotFound): namespaces
 
 Block 2 writes its leaf whole, and block 3 the keys it generates or copies, keeping every other
 key of its leaf: Pilot's and KerstDiner's keys, which no block writes, stay as they are. Run
-again, block 2 gives `pvginkel` and `mvdbovenkamp` new passwords, so both phones log in again,
+again, block 2 gives `pvginkel` and `mvdbovenkamp` new passwords, so both phones log in again
+(for one of the two alone: [Rotating one user's password](#rotating-one-users-password)),
 and block 3 gives the four registrations it names a new token, which each sender's copy then
 follows (the Jenkins adapter's:
 [Seeding the Jenkins adapter's leaf](#seeding-the-jenkins-adapters-leaf)). A running pod takes
@@ -171,6 +174,53 @@ for es in ntfy-auth registrations; do kw annotate externalsecret "$es" force-syn
 k get externalsecrets          # both SecretSynced
 kw rollout restart deployment/notifications
 ```
+
+## Rotating one user's password
+
+For the password of `pvginkel` or `mvdbovenkamp` alone, when SecretRotator says it is due or when it
+may have leaked. ntfy takes only its hash, which SecretRotator doesn't make. So the hash goes into
+`ntfy-auth` first, and the password's plan then restarts ntfy. The other user and the bridge keep
+what they have. Work in one shell set up as in [Conventions](#conventions).
+
+1. **ntfy's CLI**, by block 1 of [Seeding both leaves](#seeding-both-leaves).
+2. **The new password**, as step 1 of its plan's instructions makes it. Steps 3 and 4 both ask for
+   it:
+
+   ```bash
+   openssl rand -base64 18 | tr '+/' '-_'
+   ```
+
+3. **The hash.** Paste the block whole. It asks for the user and then for the new password, which
+   stays off the screen, and writes `<user>-hash` alone:
+
+   ```bash
+   (
+     set -eo pipefail
+     read -rp 'ntfy user, pvginkel or mvdbovenkamp: ' user
+     [[ $user =~ ^(pvginkel|mvdbovenkamp)$ ]] || { echo 'NOT WRITTEN: no such user'; exit 1; }
+     read -rsp "new password of $user: " pw; echo
+     [[ $pw =~ ^[-_A-Za-z0-9]{24}$ ]] || { echo 'NOT WRITTEN: not 24 letters, digits, - and _'; exit 1; }
+     hash=$(printf '%s\n%s\n' "$pw" "$pw" | "$ntfy" user hash)
+     printf %s "$hash" | bao kv patch -mount=kv eso/prd/notifications/prd/ntfy-auth "$user-hash=-"
+   )
+   ```
+
+   ntfy's own `password:` and `confirm:` prompts wait for nothing. The block answers with the leaf's
+   path and its metadata, `version` among it. After `NOT WRITTEN` the leaf is as it was: paste the
+   block again.
+4. **The password.** In `secret-rotator ui` on srviac, the VS Code task **secret-rotator ui
+   (srviac)**, start the box of `<user>-password` and enter the same password. The plan writes it to
+   the leaf, syncs the ExternalSecret `ntfy-auth` and restarts ntfy, which from then on takes the new
+   password alone.
+
+   Do this right after step 3: until the plan is done, the leaf has the new hash beside the old
+   password, and any restart of ntfy locks the user out. A plan that was rolled back leaves it so.
+   Run it again with the same password.
+5. **The hash's stamp.** In the same UI, press **Done** on the box of `<user>-hash`
+   ([`external-key-due.md`](external-key-due.md)).
+6. **The login.** In the phone's ntfy app, the user's password is under **Settings**, **Manage
+   users**. `pvginkel` logs in again in the web app too.
+7. **Clean up:** `rm -r "$dl"`.
 
 ## Subscribing a phone
 

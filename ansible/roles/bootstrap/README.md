@@ -27,11 +27,11 @@ On the hosts of the prd inventory's group `operator_password`, SecretRotator's `
 
 The `pvginkel` key is rotated by hand:
 
-1. Generate a new keypair; store private in Roboform + cloud folder.
+1. Generate a new keypair; store the private half in RoboForm, the one place that keeps a copy.
 2. Replace `files/pvginkel.pub` with the new public key.
 3. Run `site.yml` against the full inventory to push the new key.
 4. Once the new key is confirmed working, flip `authorized_key.exclusive` to `true` for one run to purge the old key, then flip back.
 
-How the `ansible` key is rotated depends on whether SecretRotator's `ssh-key` kind is in its nightly run's `kinds_enabled`. Until it is, the `ansible` key is rotated by hand too, by the same procedure on `files/ansible.pub`. srviac and the KubeCoder environments read its private half from OpenBao, so a hand rotation also writes it to `kv/iac/ansible-ssh-key#private` and its catalog copy `eso/prd/kubecoder/prd/catalog#ssh-key-ansible`.
+**Nobody rotates the `ansible` key by hand**, now or later: a slip locks Ansible out of the hosts. SecretRotator's [`ssh-key` kind](../../../docs/runbooks/secret-rotator-kinds.md#ssh-key) rotates it. Until that kind is in its nightly run's `kinds_enabled`, the key stays as it is.
 
-Once the kind is enabled, it rotates the `ansible` key every 14 days with no operator step. It authorises a new key on every host that holds the key (`playbooks/rotate-ansible-key.yml`) and logs in to each with it. It commits the new public half to `files/ansible.pub` on `main`, and writes the private half to OpenBao and to srviac's own copy of the key. Last, it takes the old public half off every host. Do not rotate the `ansible` key by hand then. RoboForm and the cloud folder hold no copy of it, and a person's way in without OpenBao is `pvginkel`.
+Once the kind is enabled, it rotates the `ansible` key every 14 days with no operator step, and `secret-rotator run iac/ansible-ssh-key` rotates it out of turn: `ssh -t ansible@srviac secret-rotator-run iac/ansible-ssh-key`. A rotation authorises a new key on every host that holds the key (`playbooks/rotate-ansible-key.yml`) and logs in to each with it. It commits the new public half to `files/ansible.pub` on `main`, and writes the private half to OpenBao and to srviac's own copy of the key. Last, it takes the old public half off every host. RoboForm then holds no copy of the key, and a person's way in without OpenBao is `pvginkel`.

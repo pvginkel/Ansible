@@ -179,9 +179,8 @@ https://pilot.ginbov.nl/projects/secret-rotation/project/blocks/D3. So its prepa
 first of the dry-run week.
 
 **Nobody rotates this key by hand.** That can lock Ansible out of the hosts, and the operator ruled
-on 2026-10-11 that it isn't done (slice 064). A document that still describes a rotation by hand is
-out of date. The way to rotate it out of turn is `rstart iac/ansible-ssh-key`, and only once the
-kind is on: `kinds_enabled` doesn't hold that back.
+on 2026-10-11 that it isn't done (slice 064). The way to rotate it out of turn is `rstart
+iac/ansible-ssh-key`, and only once the kind is on: `kinds_enabled` doesn't hold that back.
 
 ### Prepare
 
@@ -1138,6 +1137,31 @@ has CNPG apply it, logs in with it, and restarts pgAdmin. Slice 047.
 
 **Ends:** the role's old password, once CNPG has applied the new one.
 
+**Both roles stay under `pending-reconciliation`, on purpose:** the operator ruled on 2027-01-01 to
+leave them (slice 064). The chart declares no memberships for them, so CNPG wants to revoke all they
+have, and those are in use:
+
+- `terraform_admin` is a member of each app's role. PostgreSQL makes it one when Terraform creates
+  the role, and Terraform changes the role's password through it.
+- `pgadmin_admin` is a member of each database's role, by a grant of the app's Terraform. pgAdmin and
+  the nightly dump reach every database through it.
+
+PostgreSQL refuses the first revoke for `terraform_admin`, which ends the whole transaction, and only
+warns at those for `pgadmin_admin`, whose grants aren't CNPG's. So nothing changes, and CNPG tries
+again from time to time. Each try leaves these lines in the log of the primary's pod, the last one
+once per database. None of them asks for anything:
+
+```
+"sqlQuery":"REVOKE \"<role>\" FROM \"terraform_admin\"", … "error":"ERROR: dependent privileges exist (SQLSTATE 2BP01)"
+"error_severity":"ERROR", … "message":"dependent privileges exist"
+"error_severity":"WARNING", … "message":"role \"pgadmin_admin\" has not been granted membership in role \"<role>\" by role \"postgres\""
+```
+
+No password waits for it, by CNPG's source: a role gets one action at a time, and a password that
+needs updating comes before the memberships (v1.30.1,
+`internal/management/controller/roles/roles.go`, `evaluateNextRoleActions`). That is read and not yet
+seen: this kind's first night shows it.
+
 ### Plan and check
 
 ```sh
@@ -1151,8 +1175,8 @@ EOF
 
 **Reading.**
 
-- On 2026-12-31 both roles stood under `pending-reconciliation`, and `cannotReconcile` held
-  `terraform_admin` with `could not perform UPDATE_MEMBERSHIPS on role terraform_admin: `. Another
+- Both roles under `pending-reconciliation`, as they stay, and in `cannotReconcile` only
+  `terraform_admin`, with `could not perform UPDATE_MEMBERSHIPS on role terraform_admin: `. Another
   error there, or one for `pgadmin_admin`: stop and read it.
 - On prd: silent `random.generate`, `kv.write`, two syncs, `cnpg.reconcile`, `cnpg.login`, and
   `kv.stamp`.
@@ -1171,8 +1195,8 @@ EOF
 It rotates all four leaves and restarts pgAdmin. KubeCoder's controller isn't touched.
 
 CNPG applies a role's password only when its Cluster object changes, which `cnpg.reconcile` brings
-about with an annotation. By CNPG's source, the failure of the memberships doesn't hold a password
-back. No rotation has shown that yet, so this night is the proof:
+about with an annotation. That the memberships don't hold a password back is so far only read in its
+source, so this night is the proof:
 
 ```sh
 cd /work/Ansible && . scripts/rotator-agent.sh
@@ -1190,8 +1214,10 @@ and `rotated`.
 `cnpg.reconcile` waits at most 5 minutes. A wait that fails names the version of the Secret that is
 applied, and what CNPG reports: the role's `byStatus` and its `cannotReconcile`. The rollback puts
 the old password back in the leaf and has CNPG apply that one. If the memberships do hold passwords
-back, that fails too, and changes nothing: Postgres never took the new one. The kind then waits
-until the roles' memberships are mended.
+back, that fails too, and changes nothing: Postgres never took the new one. CNPG then doesn't do what
+its source was read to do. The kind comes out of `kinds_enabled` by [a switch
+commit](secret-rotator-go-live.md#a-switch-commit), and it goes to the operator: leaving the
+memberships is their ruling.
 
 ## `jenkins-token`
 
