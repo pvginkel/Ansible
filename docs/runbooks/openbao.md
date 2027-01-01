@@ -623,7 +623,8 @@ that VM:
   they exist.
 
 It starts the VM through its PVE node if it is stopped, then waits up
-to 15 min until what the plan acts on in it answers. Once the plan is
+to 15 min until what the plan acts on in it answers, for a minute
+without a break if the plan started the VM. Once the plan is
 done, rolled back or stopped failed, the rotator shuts the VM down
 again if the plan started it; one it found running stays running. If
 the VM does not answer within the 15 min, the nightly run skips the

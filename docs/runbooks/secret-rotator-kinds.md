@@ -832,9 +832,8 @@ starts srvk8sdev when it is off, and the run shuts it down again. Slice 045, and
 ### Plan and check
 
 **Seen on 2027-01-01:** the counts and all seven plans read as below, and so does the check on dev, at
-20:49 UTC with all five lines. **The kind waits for one card,** in YouTrack's project `SR`, on [the second
-restart of dev's apiserver](#the-second-restart-of-devs-apiserver): `eso-dev`'s plan is likely to meet it,
-and then rolls back. No check has to be run again for that card.
+20:49 UTC with all five lines. The kind waits for nothing on dev: `eso-dev`'s plan waits out [the second
+restart of dev's apiserver](#the-second-restart-of-devs-apiserver) by itself.
 
 The rotator can't read which secret_id `jenkins`, `backup`, `iac-agent` and `openbao-admin` hold. So
 its mint for a role that has more than one fails before it mints. For `eso` and `eso-dev` it reads
@@ -2188,9 +2187,9 @@ the key names, writes the key with only the token changed, and deletes the old S
 ### Plan and check
 
 **Seen on 2027-01-01:** the four plans read as below, and so does the check of the dev apiserver, at
-20:48 UTC, `v1.36.2`. Its first try, 58 seconds after the boot, got `Connection refused`. **The kind waits
-for the same card as [`approle`](#approle),** on [the second restart of dev's
-apiserver](#the-second-restart-of-devs-apiserver). No check has to be run again for it.
+20:48 UTC, `v1.36.2`. Its first try, 58 seconds after the boot, got `Connection refused`, from [the second
+restart of dev's apiserver](#the-second-restart-of-devs-apiserver). The plans on dev wait that out by
+themselves, so the kind waits for nothing on dev.
 
 ```sh
 cd /work/Ansible && . scripts/rotator-agent.sh
@@ -3386,8 +3385,8 @@ print(left or "all three answer")'
   nightly run skips it. Run the block once more. If the part still doesn't answer, read it before
   you go on.
 
-Then wait until two minutes after the boot: [the second restart of dev's
-apiserver](#the-second-restart-of-devs-apiserver).
+Then wait until two minutes after the boot, since this block ends at the first answer: [the second restart
+of dev's apiserver](#the-second-restart-of-devs-apiserver).
 
 **The converge** of the dev `microceph` role, which declares `client.k8s-b` with `client.k8s`'s
 caps:
@@ -3484,8 +3483,10 @@ shut dev down by hand.
 twice and restarts the apiserver each time, the second time when the pod network's interface comes up.
 On 2027-01-01 `all three answer` came 45 seconds after the boot. From 57 seconds on dev refused every
 connection, and after 73 it was back. srvk8sdev's journal has the same for nearly each boot before it: the
-second restart between 37 and 77 seconds, for up to 36. So wait until two minutes after the boot before you
-go on, and run a check again that ends in `Connection refused` before that:
+second restart between 37 and 77 seconds, for up to 36.
+
+**For a check run by hand,** wait until two minutes after the boot before you go on, and run a check again
+that ends in `Connection refused` before that:
 
 ```sh
 ssh -o BatchMode=yes ansible@srvk8sdev 'sudo journalctl -b --no-pager -u snap.microk8s.daemon-apiserver-kicker | grep Reconfiguring; uptime'
@@ -3494,11 +3495,15 @@ ssh -o BatchMode=yes ansible@srvk8sdev 'sudo journalctl -b --no-pager -u snap.mi
 **Reading:** `up 2 min` or more, and as a rule two lines `cert change detected. Reconfiguring the
 kube-apiserver`.
 
-**The plans on dev have no such wait yet.** `vm.start` ends at the first answer, so a step that meets the
-restart fails, and the plan rolls back. That holds for `eso-dev`'s plan of [`approle`](#approle), for two of
-[`k8s-sa-token`](#k8s-sa-token) and for dev's of [`cephx`](#cephx), and these three kinds wait for the card on
-it in YouTrack's project `SR`. [`rgw-admin`](#rgw-admin) and [`ssh-key`](#ssh-key) never talk to dev's
-apiserver.
+**A plan waits it out by itself.** Where the plan started the VM, `vm.start` ends once everything it waits
+for has answered for 60 seconds without a break, counted anew after each failure, in a run and in a rollback
+alike. Its 15 minutes bound the whole wait. A srvk8sdev that somebody else has running is used at its first
+answer.
+
+**Seen on 2027-01-01,** in one start through the rotator's own `vm.start`, with the steps of dev's
+[`cephx`](#cephx) plan: dev's apiserver answered 34 seconds after the boot, was away from 59 to 75 seconds,
+and `vm.start` ended after 146, 72 seconds after the last refused answer. Dev then answered each `GET
+/version` for two more minutes.
 
 ## `rgw-admin`
 
@@ -3592,10 +3597,9 @@ srvk8sdev when it is off, and the run shuts it down again. Slice 061.
 
 ### Plan and check
 
-**Seen on 2027-01-01:** both plans read as below, and its checks as they should, on prd and on dev. **The
-kind waits for one card,** in YouTrack's project `SR`, on [the second restart of dev's
-apiserver](#the-second-restart-of-devs-apiserver), which the first of dev's four syncs is
-likely to meet. Then it waits for the operator's yes.
+**Seen on 2027-01-01:** both plans read as below, and its checks as they should, on prd and on dev. The
+dev plan waits out [the second restart of dev's apiserver](#the-second-restart-of-devs-apiserver) by
+itself. **The kind waits for the operator's yes** alone.
 
 ```sh
 cd /work/Ansible && . scripts/rotator-agent.sh

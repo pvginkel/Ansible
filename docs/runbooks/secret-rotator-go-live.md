@@ -1095,12 +1095,9 @@ One kind goes on per commit and per night, each after a clean night, by design r
   https://pilot.ginbov.nl/projects/secret-rotation/project/blocks/D3.
 - **The five that are asked first,** and what the answer on the others covers:
   https://pilot.ginbov.nl/projects/secret-rotation/project/blocks/D4.
-- **Six kinds wait for something** beside a clean night. Each one's section has how it is read:
+- **Three kinds wait for something** beside a clean night. Each one's section has how it is read:
   - `ssh-key`: the newest `IaC/Scheduled Drift` is `SUCCESS`, or `UNSTABLE` with no description, as it is
     while srvk8sdev is off.
-  - `approle`, `k8s-sa-token` and `cephx`: a plan on dev outlasts [the second restart of dev's
-    apiserver](secret-rotator-kinds.md#the-second-restart-of-devs-apiserver), by the card on it in
-    YouTrack's project `SR`. Their checks on both clusters hold since 2027-01-01.
   - `jenkins-job-token`: IoTSupport's architecture trigger is mended, by its card in YouTrack's
     project `IS`.
   - `terraform`: slice 078 is done, which teaches the rotator a stage that reaches production only
