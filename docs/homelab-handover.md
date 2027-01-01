@@ -4,12 +4,12 @@ Physical and platform-level description of the homelab: what the hardware is, ho
 wired, what runs where, and the failure characteristics a new operator needs to know before
 touching anything.
 
-**Provenance.** The hardware facts here were read from the live machines on **2026-08-09**.
-They are deliberately *not* derived from the repo, because the repo does not record them:
-there are no CPU, RAM, or physical-disk facts for `pve`/`pve1`/`pve2` anywhere in `Ansible`
-or `AnsibleSpecs`, and `host_vars/pve1.yml` and `host_vars/pve2.yml` do not exist. This
-document is the only written record of the physical layer. Re-verify it after any hardware
-change — nothing regenerates it.
+**Provenance.** The hardware facts here were read from the live machines on **2026-08-09**, and
+`pve`'s memory on **2027-01-01**. They are deliberately *not* derived from the repo, because the
+repo does not record them: there are no CPU, RAM, or physical-disk facts for `pve`/`pve1`/`pve2`
+anywhere in `Ansible` or `AnsibleSpecs`, and `host_vars/pve1.yml` and `host_vars/pve2.yml` do not
+exist. This document is the only written record of the physical layer. Re-verify it after any
+hardware change — nothing regenerates it.
 
 The logical layer (networks, VM shapes, MAC scheme, affinity classes) *is* repo-derived and
 is cited to its source, so those sections stay true as long as the code does.
@@ -25,11 +25,11 @@ quorate. PVE 8.4.1, kernel 6.8.12-11-pve on all three.
 |---|---|---|---|
 | Chassis | MSI MS-7D43 (custom build) | Dell OptiPlex 7050 | Dell OptiPlex 7050 |
 | CPU | Intel i5-14500 — 14C/20T (6 P-core + 8 E-core) | Intel i5-7500 — 4C/4T @ 3.4 GHz | Intel i5-7500 — 4C/4T |
-| RAM | 96 GB (94 GiB visible) | 32 GB (31 GiB visible) | 32 GB (31 GiB visible) |
+| RAM | 128 GB (125 GiB visible) | 32 GB (31 GiB visible) | 32 GB (31 GiB visible) |
 | LAN address | 10.1.0.20 | 10.1.0.21 | 10.1.0.22 |
 | Backplane address | 192.168.188.20 | 192.168.188.21 | 192.168.188.22 |
 
-Cluster totals: ~22 physical cores / 28 threads, ~160 GB RAM.
+Cluster totals: ~22 physical cores / 28 threads, ~192 GB RAM.
 
 **The cluster is deliberately asymmetric.** `pve` carries the great majority of the
 workload; `pve1` and `pve2` are small office SFFs whose main job is to provide a third
@@ -278,17 +278,17 @@ Four facts that together define what this cluster can and cannot survive.
 no jobs. Nothing migrates or restarts automatically. A node loss means its guests are down
 until a human intervenes.
 
-**Every node is 85–87% RAM-committed, with ballooning disabled fleet-wide**
+**Every node is 80–87% RAM-committed, with ballooning disabled fleet-wide**
 (`memory_floating_mb` is unset on every VM, so allocations are fixed):
 
 | Node | Allocated to running VMs | Physical | Committed |
 |---|---|---|---|
-| pve | 80 GiB | 94 GiB | ~85% |
+| pve | 100 GiB | 125 GiB | ~80% |
 | pve1 | 27 GiB | 31 GiB | ~87% |
 | pve2 | 27 GiB | 31 GiB | ~87% |
 
 The consequence is the important part: **there is nowhere to fail a node over to.** If `pve1`
-dies, its 27 GiB of guests do not fit on `pve` (14 GiB headroom) or on `pve2` (4 GiB). The
+dies, its 27 GiB of guests do not fit on `pve` (25 GiB headroom) or on `pve2` (4 GiB). The
 design absorbs a node loss through *service-level* redundancy — Ceph 3× replication, the k8s
 dqlite quorum, the OpenBao Raft quorum — not through VM mobility. Recovery from a dead node
 is "repair or rebuild that node", never "move its VMs".
