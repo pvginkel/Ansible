@@ -13,6 +13,17 @@ The VM sees the homelab as an outsider's machine would:
 Its settings are in `ansible/inventories/prd/host_vars/srvk3stest.yml` and, for the machine itself,
 in `terraform/prd/vms.tf`.
 
+## The addresses that are its own
+
+**`10.1.4.10` to `10.1.4.19` belong to this VM: never give one of them to anything else.** They are
+the range for the MetalLB that an install puts on it, in layer 2 mode, so that two Services can
+listen on the same port. They answer only while such an install is there, and an address of them
+that is silent is not a free one.
+
+The VM's own address is not in that range: dnsmasq reserves it in `10.1.3.0/24`, as for every VM that
+Terraform makes. The DHCP pool, `10.1.1.10` to `10.1.1.199`, stays clear of it too. Nothing enforces
+the range, so this page is what keeps it free.
+
 ## Who runs this
 
 **The sessions of the Pilot project "KubeCoder for others" run this runbook without asking, and
