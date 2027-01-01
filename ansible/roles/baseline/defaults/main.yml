@@ -76,6 +76,13 @@ baseline_home_dns_routing_servers:
   - 10.2.1.2
   - 10.2.1.3
 
+# Whether a host that declares public resolvers gets the *.home routing
+# above. False, next to `nameservers` on the DHCP NIC in its host_vars,
+# makes a host resolve through public DNS alone: no homelab resolver, no
+# `home` search domain, and of the homelab's names only those pinned in
+# baseline_etc_hosts_entries.
+baseline_home_dns_routing: true
+
 # MOTD scripts to strip the execute bit from — matches the chmod -x list
 # in /work/Obsidian/Linux.md.
 baseline_disabled_motd_scripts:

@@ -1,0 +1,20 @@
+---
+# Derived from `network_devices`; the host_vars are the place to change it.
+
+# The resolvers an all-DHCP host declares on its reservation NIC,
+# network_devices[0]. Empty for a host with a static NIC, whose own
+# netplan render carries those of its static NICs.
+_baseline_dhcp_nameservers: >-
+  {{ []
+     if network_devices | default([])
+        | selectattr('addresses', 'defined') | selectattr('addresses')
+        | list | length > 0
+     else (network_devices | default([{}], true) | first).nameservers | default([]) }}
+
+# Public resolvers bring the .home routing, on any NIC of any host that
+# doesn't opt out.
+_baseline_home_dns_routed: >-
+  {{ baseline_home_dns_routing | bool
+     and network_devices | default([])
+         | selectattr('nameservers', 'defined') | selectattr('nameservers')
+         | list | length > 0 }}

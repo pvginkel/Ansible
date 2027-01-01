@@ -96,6 +96,8 @@ resource "tls_private_key" "host_ed25519" {
 # before the baseline role runs), and — for hosts that declare static
 # addresses on any NIC — write `/etc/netplan/50-cloud-init.yaml` over
 # cloud-init's auto-generated DHCP file before the final boot's apply.
+# An all-DHCP host keeps that generated file; where it declares
+# nameservers, a systemd-networkd drop-in puts them over it.
 #
 # k8s_prd + Ceph nodes are bring-up tier (they host the registry + dnsmasq
 # pods themselves), so they cannot use cluster-DHCP — circular dependency
@@ -141,9 +143,13 @@ resource "proxmox_virtual_environment_file" "cloud_init" {
         }
       ]
       # Skip the netplan write entirely when no NIC declares addresses
-      # (all-DHCP hosts, none in prd today; cloud-init's auto-generated
-      # netplan handles them via the dnsmasq reservation).
+      # (all-DHCP hosts; cloud-init's auto-generated netplan handles them
+      # via the dnsmasq reservation).
       has_static_nic = length([for n in each.value.network_devices : n if length(try(n.addresses, [])) > 0]) > 0
+      # The resolvers an all-DHCP host declares on its reservation NIC, in
+      # place of those the network hands it. Empty for a host with a static
+      # NIC, whose netplan render carries those of its static NICs.
+      dhcp_nameservers = anytrue([for n in each.value.network_devices : length(try(n.addresses, [])) > 0]) ? [] : try(each.value.network_devices[0].nameservers, [])
     })
     file_name = "${each.key}-user-data.yaml"
   }

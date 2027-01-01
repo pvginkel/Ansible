@@ -401,13 +401,53 @@
     | list | length > 0
   tags: [netplan]
 
-# Paired with the public-DNS render above: a host whose network_devices
+# An all-DHCP host keeps cloud-init's netplan, so the nameservers it
+# declares on its reservation NIC land as a systemd-networkd drop-in over
+# what netplan renders for that NIC. cloud-init and netplan go on owning
+# the address; the drop-in replaces every resolver and search domain of
+# the link, from DHCPv4, DHCPv6 and router advertisements as from the
+# render itself. Not a second netplan file, because netplan adds
+# `nameservers` up across files and can't clear any. The path follows the
+# name `eth0`, which Proxmox's network-data gives net0, so it holds
+# through the instance-id churn described above. cloud-init writes the
+# same file on first boot (terraform/prd/cloud-init.yaml.tftpl).
+- name: Ensure the systemd-networkd drop-in directory of the DHCP NIC exists
+  ansible.builtin.file:
+    path: /etc/systemd/network/10-netplan-eth0.network.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: _baseline_dhcp_nameservers | length > 0
+  tags: [netplan]
+
+- name: Render the DHCP NIC's own nameservers
+  ansible.builtin.template:
+    src: dhcp-nameservers.conf.j2
+    dest: /etc/systemd/network/10-netplan-eth0.network.d/nameservers.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Apply netplan
+  when: _baseline_dhcp_nameservers | length > 0
+  tags: [netplan]
+
+- name: Remove the DHCP NIC's own nameservers when none are declared
+  ansible.builtin.file:
+    path: /etc/systemd/network/10-netplan-eth0.network.d/nameservers.conf
+    state: absent
+  notify: Apply netplan
+  when: _baseline_dhcp_nameservers | length == 0
+  tags: [netplan]
+
+# Paired with the public resolvers above: a host whose network_devices
 # declare explicit nameservers gets a systemd-resolved drop-in that
 # sends *.home queries, and single-label completion, to the in-cluster
-# dnsmasq LBs (the template explains why `home` rather than `~home`).
-# Link DNS (8.8.8.8/4.4) stays the default route; this is a side
-# channel. Tagged `netplan` with the render, so a `--tags netplan` run
-# never lands one half. See slices/completed/home-dns-routing.md.
+# dnsmasq LBs (the template explains why `home` rather than `~home`),
+# unless it opts out with baseline_home_dns_routing. Link DNS
+# (8.8.8.8/4.4) stays the default route; this is a side channel. Tagged
+# `netplan` with the renders, so a `--tags netplan` run never lands one
+# half. See slices/completed/home-dns-routing.md.
 - name: Ensure /etc/systemd/resolved.conf.d exists
   ansible.builtin.file:
     path: /etc/systemd/resolved.conf.d
@@ -415,10 +455,7 @@
     owner: root
     group: root
     mode: "0755"
-  when: >-
-    network_devices | default([])
-    | selectattr('nameservers', 'defined') | selectattr('nameservers')
-    | list | length > 0
+  when: _baseline_home_dns_routed
   tags: [netplan]
 
 - name: Render the systemd-resolved .home routing drop-in
@@ -429,19 +466,13 @@
     group: root
     mode: "0644"
   notify: Restart systemd-resolved
-  when: >-
-    network_devices | default([])
-    | selectattr('nameservers', 'defined') | selectattr('nameservers')
-    | list | length > 0
+  when: _baseline_home_dns_routed
   tags: [netplan]
 
-- name: Remove the systemd-resolved .home routing drop-in when not on public DNS
+- name: Remove the systemd-resolved .home routing drop-in where it does not apply
   ansible.builtin.file:
     path: /etc/systemd/resolved.conf.d/home-routing.conf
     state: absent
   notify: Restart systemd-resolved
-  when: >-
-    network_devices | default([])
-    | selectattr('nameservers', 'defined') | selectattr('nameservers')
-    | list | length == 0
+  when: not _baseline_home_dns_routed
   tags: [netplan]

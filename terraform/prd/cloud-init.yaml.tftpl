@@ -80,10 +80,45 @@ write_files:
 %{ endif ~}
 %{ endfor ~}
 %{ endif ~}
+%{ if length(dhcp_nameservers) > 0 ~}
+
+write_files:
+  # Byte for byte what the baseline role renders from
+  # dhcp-nameservers.conf.j2: cloud-init writes it again on a new
+  # instance-id, and a difference would read as drift.
+  - path: /etc/systemd/network/10-netplan-eth0.network.d/nameservers.conf
+    permissions: "0644"
+    owner: "root:root"
+    content: |
+      # Written by cloud-init on first boot (terraform/prd/cloud-init.yaml.tftpl)
+      # and by Ansible after it (baseline role), from the `network_devices`
+      # host_var. An empty value clears what netplan set.
+      [Network]
+      DNS=
+%{ for ns in dhcp_nameservers ~}
+      DNS=${ns}
+%{ endfor ~}
+      Domains=
+
+      [DHCPv4]
+      UseDNS=false
+      UseDomains=false
+
+      [DHCPv6]
+      UseDNS=false
+      UseDomains=false
+
+      [IPv6AcceptRA]
+      UseDNS=false
+      UseDomains=false
+%{ endif ~}
 
 runcmd:
   - systemctl start qemu-guest-agent
 %{ if has_static_nic ~}
   - netplan generate
+  - netplan apply
+%{ endif ~}
+%{ if length(dhcp_nameservers) > 0 ~}
   - netplan apply
 %{ endif ~}
