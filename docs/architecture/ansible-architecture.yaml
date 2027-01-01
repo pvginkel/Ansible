@@ -4,7 +4,7 @@ producer: ansible
 nodes:
   - id: node:pve,d8382d6f-8075-4e4f-8666-73dde53aba9c
     label: pve
-    summary: Proxmox VE host 1 of 3. Primary node; carries the cluster vzdump cron. Hosts srvk8s1, srvk8s4, srvk8sdev, srviac, srvvault1, srvceph3.
+    summary: Proxmox VE host 1 of 3. Primary node; carries the cluster vzdump cron. Hosts srvk8s1, srvk8s4, srvk8sdev, srviac, srvk3stest, srvvault1, srvceph3.
     introduced: 2026-05-28
     lifecycle: active
     logo: proxmox
@@ -226,6 +226,17 @@ nodes:
     environment: prd
     stats:
       vmid: "920"
+      pve_host: pve
+
+  - id: node:srvk3stest,381b668b-c52a-4f6d-867d-107834463b19
+    label: srvk3stest
+    summary: Test VM and Jenkins agent, on which KubeCoder's own install documentation is run on a clean k3s. Resolves through public DNS alone, with the registry and Jenkins pinned. Ansible manages the OS and the agent; k3s and what runs on it come and go with the tests.
+    introduced: 2027-01-01
+    lifecycle: active
+    logo: ubuntu
+    environment: prd
+    stats:
+      vmid: "921"
       pve_host: pve
 
   - id: node:wrkdev,48e6f9d6-27d9-4f82-95eb-cf861f8fc0c7
@@ -469,6 +480,14 @@ systemSoftware:
     logo: jenkins
     environment: prd
 
+  - id: ss:jenkins-inbound-agent-srvk3stest,f45f6567-d645-43b6-a02b-aa36784cf2c8
+    label: Jenkins inbound agent on srvk3stest
+    summary: Jenkins inbound-agent systemd unit on srvk3stest, run on the host itself. Its builds can become root there. Connects out to the controller over a WebSocket.
+    introduced: 2027-01-01
+    lifecycle: active
+    logo: jenkins
+    environment: prd
+
   - id: ss:metallb-prd,02b1bffa-b296-428e-b6ba-be2a957285b5
     label: MetalLB (prd)
     summary: MetalLB addon on the k8s-prd cluster, configured in L2 mode. Allocates LoadBalancer IPs from the pool below and announces them via gratuitous ARP. The LoadBalancer Services it serves are declared in the apps' deploy repos.
@@ -627,6 +646,14 @@ technologyServices:
     label: Jenkins inbound agent surface on srviac
     summary: TCP listener used by the Jenkins controller to schedule build work onto srviac.
     introduced: 2026-05-28
+    lifecycle: active
+    logo: jenkins
+    environment: prd
+
+  - id: svc:jenkins-inbound-agent-srvk3stest,8b00eb57-28fa-4bb9-acdc-216bf5a46a19
+    label: Jenkins inbound agent surface on srvk3stest
+    summary: One executor for the builds that name the label kubecoder-test. The Jenkins controller reaches it over the connection the agent opens, so nothing listens on srvk3stest for it.
+    introduced: 2027-01-01
     lifecycle: active
     logo: jenkins
     environment: prd
@@ -1035,6 +1062,10 @@ relations:
     source: node:pve
     target: node:srviac
     type: Assignment
+  - id: rel:pve-runs-srvk3stest
+    source: node:pve
+    target: node:srvk3stest
+    type: Assignment
   - id: rel:pve-runs-srvvault1
     source: node:pve
     target: node:srvvault1
@@ -1147,6 +1178,10 @@ relations:
     source: node:srviac
     target: ss:jenkins-inbound-agent-srviac
     type: Assignment
+  - id: rel:srvk3stest-runs-jenkins-agent
+    source: node:srvk3stest
+    target: ss:jenkins-inbound-agent-srvk3stest
+    type: Assignment
   - id: rel:pve-runs-node-exporter
     source: node:pve
     target: ss:prometheus-node-exporter-pve
@@ -1220,6 +1255,10 @@ relations:
   - id: rel:jenkins-agent-srviac-exposes-svc
     source: ss:jenkins-inbound-agent-srviac
     target: svc:jenkins-inbound-agent-srviac
+    type: Realization
+  - id: rel:jenkins-agent-srvk3stest-exposes-svc
+    source: ss:jenkins-inbound-agent-srvk3stest
+    target: svc:jenkins-inbound-agent-srvk3stest
     type: Realization
   - id: rel:node-exporter-pve-into-fleet
     source: ss:prometheus-node-exporter-pve

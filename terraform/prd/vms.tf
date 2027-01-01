@@ -170,6 +170,30 @@ locals {
       # NICs: inventories/prd/host_vars/srviac.yml
     }
 
+    srvk3stest = {
+      vm_id          = 921
+      pve_node       = "pve"
+      workload_class = "background"
+      from_scratch   = true
+      # DHCP on vmbr0 by the dnsmasq reservation, but not its DNS: the
+      # host_var's nameservers reach the first boot through cloud-init.
+      description = "Test VM — Jenkins agent on which KubeCoder's own install documentation is run on a clean k3s. OS managed by Ansible (jenkins_agent group); k3s and what runs on it are not. Rebuild: docs/runbooks/test-vm.md."
+      tags        = ["ansible-managed", "terraform", "jenkins"]
+      bios        = "ovmf"
+      machine     = "q35"
+
+      cpu_cores   = 4
+      cpu_sockets = 1
+      memory_mb   = 6 * 1024
+
+      # On local-lvm-ssd like srvk8sdev's: nothing here needs the NVMe.
+      managed_disks = [
+        { interface = "scsi0", size = 40, datastore_id = "local-lvm-ssd" },
+      ]
+
+      # NICs: inventories/prd/host_vars/srvk3stest.yml
+    }
+
     srvk8s1 = {
       vm_id          = 910
       pve_node       = "pve"
@@ -187,7 +211,9 @@ locals {
       # the trio's overflow, and the only one of the three that can grow —
       # pve1/pve2 are full 32 GB boards. PilotApp's validation agent asks
       # ~6.3 GiB, more than was left. pve is at its 128 GB board ceiling:
-      # with this, starting both wrkmariska and srvk8sdev leaves it ~5 GiB.
+      # with this and srvk3stest, starting both wrkmariska and srvk8sdev
+      # leaves it ~1.5 GiB, with its swap full. The operator shuts
+      # srvk3stest down before starting wrkmariska.
       memory_mb = 24 * 1024
 
       managed_disks = [

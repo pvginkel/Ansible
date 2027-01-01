@@ -1,0 +1,37 @@
+---
+# The test VM: a Jenkins job installs k3s and KubeCoder on it from nothing,
+# by KubeCoder's own install documentation, as an outsider would. So what
+# that documentation has an installer do themselves (k3s, MetalLB, a
+# registry, the sandbox profile) is never added here or to a role of this
+# host. docs/runbooks/test-vm.md builds and rebuilds it.
+vm_id: 921
+pve_node: pve
+workload_class: background
+
+# Per-VM NIC config — the single source of truth, read by both
+# terraform/prd/vms.tf (via yamldecode) and the baseline netplan tasks.
+# The address is DHCP's, by the dnsmasq reservation. The resolvers are not:
+# with the opt-out below, these two are the only ones the host has.
+network_devices:
+  - bridge: vmbr0
+    mac_address: "02:A7:F3:03:99:00"
+    nameservers:
+      - 8.8.8.8
+      - 8.8.4.4
+baseline_home_dns_routing: false
+
+# The homelab's names this host knows, and never a third: a name the test
+# needs and public DNS doesn't have is a finding about KubeCoder's install.
+baseline_etc_hosts_entries:
+  - "10.2.1.9 registry"
+  - "10.2.1.7 jenkins.webathome.org"
+
+# ca.home doesn't resolve here, so the controller has the CA sign.
+ssh_host_cert_sign_on_controller: true
+
+# Updates and the restart they ask for come between 06:00 and 09:00, when
+# the fewest KubeCoder builds run. One that runs then can go red.
+baseline_os_update_class: standalone
+baseline_apt_update_time: "06:00"
+baseline_apt_upgrade_time: "06:30"
+baseline_unattended_reboot_time: "08:30"

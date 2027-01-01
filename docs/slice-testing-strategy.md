@@ -5,14 +5,14 @@ execute it".
 
 **The Ansible roles and the Terraform have no runnable test suite, and that is a decision, not a
 gap.** What Ansible and Terraform do is converge real machines; the only honest proof is a run
-against them, and those runs are the operator's. So this procedure is short, and it ends with work
-owed to the operator rather than a green tick. There are three exceptions. The Python beside them:
-the root component runs the unit tests in `ansible/roles/dhcp_probe/tests`, `scripts/rotation`,
-`scripts`, `support/iac-agent/tests` and `.vscode`. And the openbao role's `tasks/approle.yml`: the
-`ansible` component runs `ansible/roles/openbao/tests/approle/run.sh`, which converges that file
-against a throwaway dev OpenBao in the `iac` sidecar, normally and with `--check`. A dev server
-stands in for the API approle.yml talks to, not for the hosts the rest of the role configures.
-And `ansible/playbooks/rotate-ansible-key.yml`: the `ansible` component runs
+against them, and those runs are the operator's, but for one VM (§ 5). So this procedure is short,
+and it ends with work owed to the operator rather than a green tick. Three things do have a suite.
+The Python beside them: the root component runs the unit tests in `ansible/roles/dhcp_probe/tests`,
+`scripts/rotation`, `scripts`, `support/iac-agent/tests` and `.vscode`. And the openbao role's
+`tasks/approle.yml`: the `ansible` component runs `ansible/roles/openbao/tests/approle/run.sh`,
+which converges that file against a throwaway dev OpenBao in the `iac` sidecar, normally and with
+`--check`. A dev server stands in for the API approle.yml talks to, not for the hosts the rest of
+the role configures. And `ansible/playbooks/rotate-ansible-key.yml`: the `ansible` component runs
 `ansible/playbooks/tests/rotate-ansible-key/run.sh`, which runs it against local stand-ins for its
 hosts, with a fake `qm` and a fake `ssh` that takes the proof's login; a real sshd, sudo on a PVE
 node and the guest agent stay the live run's.
@@ -119,6 +119,15 @@ their output as the evidence.
 A deploy-repo change the run pushed is not deploy-owed: it is live, and the readings of §4 are the
 evidence for its items. One whose push the plan held is owed that push: hand back the repo, the
 commit, and what to read once its stages have synced.
+
+**The test VM `srvk3stest` is not deploy-owed either, for the runs of the Pilot project "KubeCoder
+for others" alone.** Such a run creates, converges and proves that VM itself, and may destroy and
+rebuild it, all by [its runbook](runbooks/test-vm.md): after the push, once `IaC/Build-Main` is
+green. What the VM then shows is the evidence for its items. It goes no further than that:
+
+- What the same change does on any other host stays deploy-owed, and `IaC/Apply` stays the operator's
+  to start.
+- For a run of any other project the VM is the operator's to apply, like every other machine.
 
 ## 6. Findings
 
