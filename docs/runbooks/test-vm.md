@@ -251,7 +251,7 @@ Until it is on again, every job that counts on a managed host to answer stumbles
 - Builds that name `kubecoder-test` wait in Jenkins' queue.
 
 Once it is on again the agent connects by itself. Its SSH host certificate is the one thing that can
-lapse: it lasts 47 days, and is renewed in its last 14. So after more than a month off, Ansible can get
+lapse: it lasts 47 days, and is renewed in its last 14. So after more than a week off, Ansible can get
 `Certificate invalid: expired` from it. The first command of
 [step 3](#3-the-certificate-and-everything-else) issues a new one.
 
