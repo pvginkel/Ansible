@@ -22,7 +22,7 @@ Two distinct identities are in play. Keep them separate.
 
 The `bpg/proxmox` provider uploads cloud-init snippets over SSH (the Proxmox API has no snippets endpoint), authenticating as `root` on the target PVE node. It reads the key from `ssh-agent` only — `~/.ssh/config` is ignored, so a `User`/`IdentityFile` mapping there will not help.
 
-Dedicated keypair: `id_ed25519_pve`, comment `pve-root`. The private half is `ssh-key-pve` in OpenBao's `kv/eso/prd/kubecoder/prd/catalog`, which a KubeCoder environment of this repo gets at its start; the operator's own copies are in RoboForm, in the cloud-synced attachments folder and on this workstation, as the way in when OpenBao is down. The public half is tracked in this repo at [`ansible/files/pve.pub`](../../ansible/files/pve.pub). Put the private key on this workstation at `~/.ssh/id_ed25519_pve` (`chmod 600`), after `. scripts/bao-login.sh`:
+Dedicated keypair: `id_ed25519_pve`, comment `pve-root`. The private half is `ssh-key-pve` in OpenBao's `kv/eso/prd/kubecoder/prd/catalog`, which a KubeCoder environment of this repo gets at its start; the operator's own copy is in RoboForm, and this workstation keeps one, as the way in when OpenBao is down. The public half is tracked in this repo at [`ansible/files/pve.pub`](../../ansible/files/pve.pub). Put the private key on this workstation at `~/.ssh/id_ed25519_pve` (`chmod 600`), after `. scripts/bao-login.sh`:
 
 ```sh
 (umask 077; bao kv get -mount=kv -field=ssh-key-pve eso/prd/kubecoder/prd/catalog > ~/.ssh/id_ed25519_pve.new)
@@ -64,7 +64,7 @@ Done by hand, last on 2026-12-30:
 
 `ansible/roles/bootstrap/files/ansible.pub` is the public half of a dedicated keypair owned by Ansible-the-tool. Cloud-init seeds it onto every managed VM as the `ansible` user; playbooks then connect as that user.
 
-Where the private half comes from depends on whether SecretRotator's `ssh-key` kind is in its nightly run's `kinds_enabled` (`src/secret_rotator/switches.yaml` on its `prd`). Until it is, the private key is `id_ed25519_ansible` in the same attachments folder, and in RoboForm. Once it is, the kind replaces the key every 14 days, commits each new public half to `ansible.pub`, and the attachments folder and RoboForm hold no copy. The private half is then `kv/iac/ansible-ssh-key#private` in OpenBao. A KubeCoder environment gets it from the catalog at each start (`scripts/kubecoder-keys.sh`). A workstation takes it from OpenBao, and again after each rotation:
+Where the private half comes from depends on whether SecretRotator's `ssh-key` kind is in its nightly run's `kinds_enabled` (`src/secret_rotator/switches.yaml` on its `prd`). Until it is, the private key is `id_ed25519_ansible` in RoboForm. Once it is, the kind replaces the key every 14 days, commits each new public half to `ansible.pub`, and RoboForm holds no copy. The private half is then `kv/iac/ansible-ssh-key#private` in OpenBao. A KubeCoder environment gets it from the catalog at each start (`scripts/kubecoder-keys.sh`). A workstation takes it from OpenBao, and again after each rotation:
 
 ```sh
 (umask 077; bao kv get -mount=kv -field=private iac/ansible-ssh-key > ~/.ssh/id_ed25519_ansible)
