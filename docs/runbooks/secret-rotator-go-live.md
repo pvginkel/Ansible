@@ -37,10 +37,10 @@ their blocks is run again. The rotator runs every night at 05:30 UTC, in dry run
   file](#7--iacscheduled-secret-rotation) with the backups' age key. The dry-run week doesn't wait for
   it. It is best done before the first live night.
 - **Next is [the dry-run week](#the-dry-run-week).** Its first night is that of 2027-01-02. Of its seven
-  preparations the first five are done, and number 6 is next.
-- **Before `ssh-key` goes on,** the operator renews their Linux password in the rotator's screen, which
-  also gives their account on srvvault1 to 3 a password again
-  ([`ssh-key`, Before the commit](secret-rotator-kinds.md#before-the-commit)).
+  preparations the first six are done, and number 7 is next.
+- **Nothing more has to be prepared for `ssh-key`.** The operator renewed their Linux password on
+  2027-01-01, so their account on srvvault1 to 3 has one again. Left are their yes, and what is read on
+  the day of its commit: [`ssh-key`, Before the commit](secret-rotator-kinds.md#before-the-commit).
 
 ## Who does what
 
@@ -52,7 +52,7 @@ rules for all other work.
 **The operator's** steps carry that mark, with what they do and what they report. In this runbook
 one is left that must be done: their opening of the first backup in [section
 7](#7--iacscheduled-secret-rotation). Their sitting of 2026-12-31 made the tokens and the Keycloak
-clients, and on 2027-01-01 they entered their Linux password in OpenBao.
+clients, and on 2027-01-01 they entered their Linux password in OpenBao and renewed it.
 Theirs again are a token that turns out wrong (sections 4 and 5), the few steps marked in
 the other three runbooks, and always the promotion of KubeCoder: only the operator runs
 `KubeCoder/Promote-PRD`.
@@ -990,18 +990,22 @@ with its card and digest marked so, and no finding on the rotator's own leaves u
 check" of the kind's section in [`secret-rotator-kinds.md`](secret-rotator-kinds.md):
 
 1. [`ssh-key`](secret-rotator-kinds.md#ssh-key), the first kind to go on after `random`: done on
-   2027-01-01. One thing stands in the way of its night: [the operator's account on srvvault1 to
-   3](secret-rotator-kinds.md#before-the-commit) has no password.
+   2027-01-01.
 2. [`jenkins-token`](secret-rotator-kinds.md#jenkins-token): infra-statistics' own token leaf. Done on
    2027-01-01.
 3. [`keycloak-client`](secret-rotator-kinds.md#keycloak-client): its two logins, and OpenBao's OIDC client
    secret. Done on 2027-01-01.
 4. [`operator-password`](secret-rotator-kinds.md#operator-password): done on 2027-01-01, before the week:
    the operator's entry of their present password, its annotation, the plan, and the check on the 13
-   hosts.
+   hosts. [The renewal](secret-rotator-kinds.md#the-renewal-by-hand) came the same day.
 5. [The annotations of the new leaves](#the-annotations-of-the-new-leaves), below: done on 2027-01-01.
-6. Every other kind of [§ The order](#the-order), top to bottom: its plan and its check.
+6. Every other kind of [§ The order](#the-order), top to bottom: its plan and its check. Done on
+   2027-01-01, from `approle` to `step-ca-password`. Every plan and every check on prd reads as its
+   section says. The checks on dev of `approle` and `k8s-sa-token` don't hold: SecretRotator refuses the
+   certificate of dev's apiserver. Those two, `jenkins-job-token` and `terraform` don't go on before what
+   [§ The order](#the-order) says they wait for. `terraform`'s own plan and check are left until then.
 7. [The Ceph kinds](secret-rotator-kinds.md#the-ceph-checks), prd's checks, then dev's with srvk8sdev up.
+   Dev's "The dev write token's sync" meets the same refusal until it is mended.
 
 A check that fails is mended in this week, or its kind doesn't go on when its turn comes.
 
@@ -1091,10 +1095,12 @@ One kind goes on per commit and per night, each after a clean night, by design r
   https://pilot.ginbov.nl/projects/secret-rotation/project/blocks/D3.
 - **The five that are asked first,** and what the answer on the others covers:
   https://pilot.ginbov.nl/projects/secret-rotation/project/blocks/D4.
-- **Four kinds wait for something** beside a clean night. Each one's section has how it is read:
+- **Six kinds wait for something** beside a clean night. Each one's section has how it is read:
   - `ssh-key`: the newest `IaC/Scheduled Drift` is `SUCCESS`, or `UNSTABLE` with no description, as it is
     while srvk8sdev is off.
-  - `approle`: its check on the dev cluster, with srvk8sdev up, holds.
+  - `approle`, `k8s-sa-token` and `cephx`: SecretRotator takes the certificate of dev's apiserver, by the
+    card on it in YouTrack's project `SR`. Then the checks on dev of the first two, with srvk8sdev up,
+    hold. On 2027-01-01 they didn't.
   - `jenkins-job-token`: IoTSupport's architecture trigger is mended, by its card in YouTrack's
     project `IS`.
   - `terraform`: slice 078 is done, which teaches the rotator a stage that reaches production only

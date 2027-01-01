@@ -463,10 +463,10 @@ cd /work/Ansible/ansible && cexec iac poetry run ansible ansible_key_always_up -
 - the number of `ansible`'s keys, `1` on each of the other 11 on 2026-12-31. Note them in your
   report: the morning after the rotation, each host must have the same number.
 
-**On 2027-01-01 srvvault1, srvvault2 and srvvault3 read `L`.** The drill of that day rebuilt the three,
-and the role `bootstrap` makes the account without a password. All else read as above, with `1` key of
-`ansible`'s on each of the 12 hosts. The operator's [renewal](#the-renewal-by-hand) sets the password on
-those three too. The kind goes on once they read `P`.
+**Seen on 2027-01-01, 20:00 UTC:** all read as above, with `1` key of `ansible`'s on each of the 12
+hosts. srvvault1, srvvault2 and srvvault3 had read `L` earlier that day: a drill rebuilt the three, and
+the role `bootstrap` makes the account without a password. The operator's
+[renewal](#the-renewal-by-hand) gave it one there again, and they read `P` since.
 
 `no such user`, an `L` on any other host, `NP` or a `0` in the third line: that way in is broken
 there. Stop. An `L` is a host that was rebuilt since the password was set. The check doesn't reach the
@@ -727,30 +727,38 @@ srviac has tmux and a script for each of the two sessions:
 
 ```sh
 cd /work/Ansible && . scripts/rotator-agent.sh
-on_srviac 'command -v tmux secret-rotator-ui secret-rotator-run; tmux list-sessions'
+on_srviac 'command -v tmux secret-rotator-ui secret-rotator-run
+for u in ansible pvginkel; do echo "$u:"; sudo -u $u tmux list-sessions; done' 2>&1
 ```
 
 **Reading:** `/usr/bin/tmux`, `/usr/local/bin/secret-rotator-ui` and
-`/usr/local/bin/secret-rotator-run`. Then the operator's sessions, if they have one open, or `error
-connecting to …` or `no server running on …`. A path that is missing is a converge of srviac:
-`site.yml --limit srviac`, as in [`ssh-key`](#ssh-key).
+`/usr/local/bin/secret-rotator-run`. Then, for each of the two accounts that the operator may come in
+as, the sessions they have open, or `error connecting to …` or `no server running on …`. A path that
+is missing is a converge of srviac: `site.yml --limit srviac`, as in [`ssh-key`](#ssh-key).
 
-**The operator's**, once, in the first plan they work there: they open it with `ssh -t
-ansible@srviac secret-rotator-ui`, or with the VS Code task **secret-rotator ui (srviac)**. They
-select a box, close the terminal without quitting the UI, and open it again. They report whether it
-shows the same UI, on the box they had left. While the terminal is closed, the block above reads one
-line, for the session `secret-rotator`. After they quit with `q`, and the backup has ended, it reads
-no session.
+**Each account has a tmux of its own.** The same command as `ansible` and as `pvginkel` opens two UIs,
+and neither account's `tmux list-sessions` shows the other's. On 2027-01-01 two logins as `ansible`
+from the operator's own machine weren't accepted. The operator came in as `pvginkel`, where the UI's
+`sudo` asks for their Linux password.
 
-**Settles:** slice 052's V19 (the second start reattaches to the same UI). The first session through
-the VS Code task after the go-live also settles slice 051's V05: see
-[after the
+**The operator's** way in: `ssh -t ansible@srviac secret-rotator-ui`, or the VS Code task
+**secret-rotator ui (srviac)**, which runs the same. From a machine without `ansible`'s key it is
+`ssh -t pvginkel@srviac secret-rotator-ui`. While the UI is open, or its terminal was closed without
+quitting it, the block above reads one line for the account, with the session `secret-rotator`. After
+they quit with `q`, and the backup has ended, it reads no session.
+
+**It comes back after a lost session,** slice 052's V19, settled on 2027-01-01 by srviac's log of the
+operator's renewal. Twice their SSH session ended while the UI ran. The next one started no second UI,
+and it ended in the same second as the one that was there.
+
+**Settles:** the first session through the VS Code task, slice 051's V05: see [after the
 go-live](secret-rotator-post-go-live.md#5--the-first-session-in-the-rotators-screen-and-the-mock-repository).
+The sessions of 2027-01-01 came in another way, so it is still owed.
 
-**The rule for the operator:** always start it with that command or that task, and run it again
-after a lost session. `Ctrl-b d` leaves the UI running without you, and quitting the UI ends the
-session. A UI that exits with an error holds its output until Enter. The UI reads its list of plans
-and the day at its start alone: one that was left open for days is closed and opened again.
+**The rule for the operator:** always start it with one of these, and run the same one again, as the
+same account, after a lost session. `Ctrl-b d` leaves the UI running without you, and quitting the UI
+ends the session. A UI that exits with an error holds its output until Enter. The UI reads its list of
+plans and the day at its start alone: one that was left open for days is closed and opened again.
 
 **The backup after a plan.** Every plan that has ended in the UI, done, rolled back or cancelled, is
 followed by a backup. Its box shows the outcome at once, with `the backup runs` beside it. Until the
@@ -823,6 +831,12 @@ starts srvk8sdev when it is off, and the run shuts it down again. Slice 045, and
 
 ### Plan and check
 
+**Seen on 2027-01-01:** the counts and all seven plans read as below. The check on dev doesn't hold, so
+**the kind doesn't go on yet.** It waits for the card in YouTrack's project `SR` on dev's certificate.
+SecretRotator refuses the certificate of dev's apiserver, `CERTIFICATE_VERIFY_FAILED … CA cert does not
+include key usage extension`: Python's strict check, which MicroK8s's own CA doesn't pass. With that
+strictness off, in a snippet, all five lines of the check held. Run it again once the card is `Done`.
+
 The rotator can't read which secret_id `jenkins`, `backup`, `iac-agent` and `openbao-admin` hold. So
 its mint for a role that has more than one fails before it mints. For `eso` and `eso-dev` it reads
 the Secret, so they may have more:
@@ -838,7 +852,8 @@ EOF
 
 **Reading.**
 
-- Each role reads `1`, as on 2026-12-31. A role with more:
+- Each role reads `1`, as on 2026-12-31, and on 2027-01-01 after that day's restore drills, which left
+  none extra. A role with more:
   `scripts/rotation/accessor_cleanup.py --role <role>` lists the ones no consumer holds. **Can't be
   undone, the operator is asked first:** the same with `--apply` destroys them, and a destroyed
   secret_id can't be restored.
@@ -907,6 +922,9 @@ print("all hold:" if not left else "NOT:", *(left.items() if left else asks), se
   the ExternalSecret `ceph-csi-rbd-prd/csi-rbd-secret`.
 - `NOT:`, then a line for each that doesn't hold, with why. Don't enable the kind: `eso-dev`'s plan
   would fail there and roll back each night.
+  - `CERTIFICATE_VERIFY_FAILED`, on every line: SecretRotator refuses dev's certificate, as it did on
+    2027-01-01. The check prints it only after its 15 minutes. [`k8s-sa-token`](#k8s-sa-token)'s check
+    of the dev apiserver shows the same at once, so run that one first.
   - `HTTP 403`: dev's `edit` doesn't let the token do it.
   - `HTTP 404: no such object` or `does not exist`: dev has it under another name than the kind
     (`DEV_ESO` and `DEV_SYNCED` in SecretRotator's `kinds/approle/__init__.py`).
@@ -1235,6 +1253,8 @@ seen: this kind's first night shows it.
 
 ### Plan and check
 
+**Seen on 2027-01-01:** the status of the two roles and all four plans read as below.
+
 ```sh
 cd /work/Ansible && . scripts/rotator-agent.sh
 k -n postgres-pas-prd get cluster postgres -o json | jq '.status.managedRolesStatus | {byStatus: (.byStatus | del(."not-managed")), cannotReconcile}'
@@ -1490,6 +1510,9 @@ parameterized, to the one that is. No build starts either way, as long as the jo
 
 ### Plan and check
 
+**Seen on 2027-01-01:** the plan and every answer read as below, and no build started. The kind still
+doesn't go on: it waits for IoTSupport, as "Before the commit" below says.
+
 It asks as the plan does, with the token of the leaf and with a wrong one, each in the request's
 body. Nothing is created and no build starts:
 
@@ -1575,6 +1598,8 @@ a new one and sets it in Grafana, logged in with the old one. Nothing restarts. 
 
 ### Plan and check
 
+**Seen on 2027-01-01:** the login and the plan read as below.
+
 The kind logs in as the leaf's own `admin-user`, so nothing is created. Its plan stops before it
 writes unless Grafana takes the leaf's password from a server admin:
 
@@ -1627,6 +1652,8 @@ the administrator whose token is in `rotator/youtrack-token/credentials`. Slice 
 **Ends:** the token the leaf held, at its first rotation a hand-made one.
 
 ### Plan and check
+
+**Seen on 2027-01-01:** all seven plans and the Hub check read as below, seven tokens with seven ids.
 
 ```sh
 cd /work/Ansible && . scripts/rotator-agent.sh
@@ -1740,6 +1767,9 @@ GitHub send again what failed in between. Slice 049.
 
 ### Plan and check
 
+**Seen on 2027-01-01:** the plan reads as below, and the hook's newest five deliveries were each
+answered with `200`.
+
 This kind reaches GitHub last, after Fieldnotes has restarted. With a bad token the plan would fail
 with Fieldnotes on a secret the hook doesn't sign with, until the rollback. The check finds that
 before:
@@ -1843,6 +1873,8 @@ expires in 90 days, and the successor deletes it. Slice 049.
 
 ### Plan and check
 
+**Seen on 2027-01-01:** both plans read as below, and the two leaves hold two different tokens.
+
 Each leaf's token logs in at `wss://homeassistant.webathome.org/api/websocket`, as the plan's mint
 does, and names the token it is:
 
@@ -1905,6 +1937,8 @@ account makes its own next key, and the successor deletes the one the leaf held.
 account's Keys tab in Google's console shows.
 
 ### Plan and check
+
+**Seen on 2027-01-01:** both plans read as below. Each account has one key, the one its leaf holds.
 
 Each account needs the Identity and Access Management (IAM) API in its project, and the role Service
 Account Key Admin on itself, which gives it nothing on any other account. Both grants are in place
@@ -1992,6 +2026,8 @@ superuser and restarts what reads it. Slice 049.
 **Ends:** the user's old password.
 
 ### Plan and check
+
+**Seen on 2027-01-01:** all five plans read as below, and each of the five users logs in.
 
 Each user logs in at `http://elasticsearch.home` with its leaf's password, as the plan's first step
 does:
@@ -2084,6 +2120,8 @@ answer is lost, Fieldnotes has no credential that works until the rescue below.
 
 ### Plan and check
 
+**Seen on 2027-01-01:** the plan reads as below, and the client as `minted`.
+
 The leaf's own credential asks `https://kubecoder.home` for its list of clients, as the mint does
 first:
 
@@ -2150,6 +2188,11 @@ the key names, writes the key with only the token changed, and deletes the old S
 
 ### Plan and check
 
+**Seen on 2027-01-01:** the four plans read as below. The check of the dev apiserver ended in
+`CERTIFICATE_VERIFY_FAILED`, so **the kind doesn't go on yet.** It waits for the same card as
+[`approle`](#approle), on dev's certificate. With Python's strict check off, in a snippet, the whole
+check read as below.
+
 ```sh
 cd /work/Ansible && . scripts/rotator-agent.sh
 iacsh <<'EOF'
@@ -2209,7 +2252,10 @@ for verb in ("create", "get", "delete"):
 - `https://10.1.3.3:16443` and dev's version, then `system:serviceaccount:kube-system:kubecoder-rw`,
   then `create`, `get` and `delete`, each `True`.
 - `CERTIFICATE_VERIFY_FAILED`: Python refuses the apiserver's certificate under the kubeconfig's CA.
-  It must carry the IP `10.1.3.3`. The dev plans would then fail, not be skipped: stop.
+  The dev plans would then fail, not be skipped: stop. The words after it say why:
+  - `CA cert does not include key usage extension`: the strict check, as on 2027-01-01. The mend is
+    SecretRotator's, in `devcluster.py`.
+  - `IP address mismatch`: the certificate must carry the IP `10.1.3.3`, as it did on 2027-01-01.
 - `False` for a verb: dev's `edit` doesn't grant it, and the dev plans rest on that grant: stop.
 - A transport error while dev is up: srviac doesn't reach `10.1.3.3:16443`.
 
@@ -2312,6 +2358,8 @@ alone. The kind is slice 052's. The procedure is also in
 [`proxmox-credentials.md`](proxmox-credentials.md#rotation).
 
 ### Plan and check
+
+**Seen on 2027-01-01:** the plan reads as below, and each of the three nodes as `0`.
 
 The plan, and the login and the sudo that each `ssh.set_password` tries first. The nodes are the
 Ansible inventory's group `proxmox`, read when the plan is built. It reaches them by their short
@@ -2430,7 +2478,7 @@ k -n media-prd get deploy mydownloads -o jsonpath='{.status.readyReplicas}{"\n"}
 k -n media-prd exec deploy/mydownloads -c mydownloads -- ls /mnt | wc -l
 ```
 
-**Reading:** as on 2026-12-31:
+**Reading:** as on 2026-12-31 and 2027-01-01:
 
 - `Synced Healthy`;
 - `{"secretKeyRef":{"key":"password","name":"samba-creds"}}`. `"a literal"`: the change is gone from
@@ -2439,6 +2487,8 @@ k -n media-prd exec deploy/mydownloads -c mydownloads -- ls /mnt | wc -l
   from `ls`, or `0`: the mount is broken. Stop.
 
 ### Plan and check
+
+**Seen on 2027-01-01:** the plans of the three leaves read as below.
 
 ```sh
 cd /work/Ansible && . scripts/rotator-agent.sh
@@ -2537,9 +2587,7 @@ before the first one, and only the operator can enter it.
 ### Prepare
 
 **Done on 2027-01-01.** The operator entered it, at version 1, and its key is named `password`. Section
-6 of the go-live gave the leaf its entry. What is left is [the renewal](#the-renewal-by-hand), before
-`ssh-key` goes on: until it, srvvault1 to 3, rebuilt that day, have no password for the account
-([`ssh-key`, Before the commit](#before-the-commit)).
+6 of the go-live gave the leaf its entry. [The renewal](#the-renewal-by-hand) followed the same day.
 
 **The operator's**, once, in the dry-run week: they enter the present password in OpenBao, in the
 browser. No agent types, copies or reads it.
@@ -2658,10 +2706,15 @@ srvk8sdev's name: put wrkdev's there for wrkdev.
 
 ### First night
 
-Nothing rotates: the plan has an operator step, so no night starts it. The key has no stamp, so the
-card and Telegram say ``Manual rotation of password at `rotator/operator-password` is due``.
+Nothing rotates: the plan has an operator step, so no night starts it. Nothing is announced either:
+since the renewal of 2027-01-01 the key is due on 2028-01-01. Its first line on the card and in Telegram
+comes 28 days before that.
 
 ### The renewal, by hand
+
+**Done on 2027-01-01, 19:45 UTC.** The operator reported the box `done`, and the new password works on
+the hosts they tried. The block at the end read the plan due on 2028-01-01, version 2, and `status:
+stopped`. The next renewal is due that day.
 
 **The operator's**, all of it, in [their screen](#the-operators-screen), once the check above has
 read all 13 hosts as it should. They open the plan of `rotator/operator-password` and start it. It
@@ -2718,6 +2771,8 @@ runs only by hand. It restarts the KubeCoder controllers of `kubecoder-prd` and 
 no environment: none holds this password. Slice 052.
 
 ### Plan and check
+
+**Seen on 2027-01-01:** the plan reads as below, and the key as `True`.
 
 The plan, then the two calls of its first step and of its last check: step-ca at `ca.home` serves
 the key, and step-cli in the `iac` container opens it with the password the leaf holds:
