@@ -607,21 +607,23 @@ kc timer list
 
 ## 4 — The Jenkins credentials nothing reads
 
-Four credentials in Jenkins' own store were left behind when the pipelines moved to OpenBao, since
-no pipeline named them: `OPENAI_API_KEY_DESIGN_ASSISTANT_UAT`, `OPENAI_API_KEY`, `gmail-credentials`
-and `CALENDAR_BEARER_TOKEN`. On 2026-12-31 the second was gone already.
+Six credentials in Jenkins' own store were left behind when the pipelines moved to OpenBao, and no
+pipeline takes one from there: `OPENAI_API_KEY_DESIGN_ASSISTANT_UAT`, `OPENAI_API_KEY`,
+`gmail-credentials`, `CALENDAR_BEARER_TOKEN`, `MQTT_PASSWORD` and `WIFI_PASSWORD`. On 2026-12-31 the
+second was gone already.
 
 **1. Which are there, and does anything use them?**
 
 ```sh
 cd /work/Ansible && . scripts/rotator-agent.sh
 jcurl '/credentials/store/system/domain/_/api/json?tree=credentials[id,typeName,fingerprint[usage[name]]]' \
-  | jq -r '.credentials[] | select(.id | IN("OPENAI_API_KEY_DESIGN_ASSISTANT_UAT", "OPENAI_API_KEY", "gmail-credentials", "CALENDAR_BEARER_TOKEN"))
+  | jq -r '.credentials[] | select(.id | IN("OPENAI_API_KEY_DESIGN_ASSISTANT_UAT", "OPENAI_API_KEY", "gmail-credentials", "CALENDAR_BEARER_TOKEN",
+      "MQTT_PASSWORD", "WIFI_PASSWORD"))
     | "\(.id) | \(.typeName) | used by: \([.fingerprint.usage[]?.name] | join(", "))"'
 jobs=$(jcurl '/api/json?tree=jobs[_class,url,jobs[_class,url,jobs[_class,url]]]' \
   | jq -r '.. | objects | select(.url? and (._class | test("Folder") | not)) | .url' | sort -u)
 for u in $jobs; do jcurl "${u#"$JENKINS_URL"}config.xml" \
-  | grep -oE 'OPENAI_API_KEY|gmail-credentials|CALENDAR_BEARER_TOKEN' | sort -u | sed "s|^|$u |"; done; echo swept
+  | grep -oE 'OPENAI_API_KEY|gmail-credentials|CALENDAR_BEARER_TOKEN|MQTT_PASSWORD|WIFI_PASSWORD' | sort -u | sed "s|^|$u |"; done; echo swept
 ```
 
 Then search each id in Gitblit (`mcp__gitblit__file_search`), which holds every repository's default
@@ -632,19 +634,21 @@ branch.
 - `<id> | <type> | used by: ` with nothing behind it, for each that is still there. A job named
   there is a build that took the credential.
 - `swept` alone: no job's configuration names one.
-- No Jenkinsfile and no shared library in Gitblit names one. Text about Gmail in an app's own code
-  is no use of the credential.
+- No Jenkinsfile and no shared library in Gitblit takes one from Jenkins' store. Text about Gmail in an
+  app's own code is no use of the credential. Nor is an environment variable named `MQTT_PASSWORD` or
+  `WIFI_PASSWORD`, which apps, charts and ThermostatDisplay's Jenkinsfile fill from OpenBao.
 - Any use: that credential stays, and its pipeline moves to OpenBao first: the value under a leaf of
   `kv/jenkins/`, with its entry in the seed ([`openbao.md`](openbao.md#a-new-leaf)), and `withVault`
   in the Jenkinsfile.
 
 **2. Delete.** **Can't be undone, the operator is asked first,** once for all that are left: Jenkins
-never gives a credential's value back. It takes the copy out of Jenkins and ends nothing at OpenAI
-or Google. Whether a key should end there too belongs in the same question.
+never gives a credential's value back. It takes the copy out of Jenkins and ends nothing at OpenAI,
+at Google, on the MQTT broker or on the Wi-Fi. Whether a key should end there too belongs in the same
+question.
 
 ```sh
 cd /work/Ansible && . scripts/rotator-agent.sh
-for id in OPENAI_API_KEY_DESIGN_ASSISTANT_UAT gmail-credentials CALENDAR_BEARER_TOKEN; do
+for id in OPENAI_API_KEY_DESIGN_ASSISTANT_UAT gmail-credentials CALENDAR_BEARER_TOKEN MQTT_PASSWORD WIFI_PASSWORD; do
   jcurl "/credentials/store/system/domain/_/credential/$id/config.xml" -X DELETE -o /dev/null -w "$id %{http_code}\n"; done
 ```
 
