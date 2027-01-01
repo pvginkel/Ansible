@@ -1,0 +1,89 @@
+---
+- name: Install Java, git and curl
+  ansible.builtin.apt:
+    name:
+      - openjdk-21-jre-headless
+      - git
+      - curl
+    state: present
+  environment:
+    NEEDRESTART_MODE: a
+
+# No `groups`: a build that adds the user to one is not drift.
+- name: Ensure the user that builds run as exists
+  ansible.builtin.user:
+    name: jenkins
+    system: true
+    home: "{{ jenkins_agent_home }}"
+    shell: /bin/bash
+    state: present
+
+- name: Grant builds passwordless sudo
+  ansible.builtin.copy:
+    dest: /etc/sudoers.d/jenkins-agent
+    content: "jenkins ALL=(ALL:ALL) NOPASSWD:ALL\n"
+    owner: root
+    group: root
+    mode: "0440"
+    validate: "visudo -cf %s"
+
+# The node's secret goes in the file `secret` here. The role neither writes
+# nor reads it, since every run prints its diffs. The agent starts by itself
+# once the file is there; until then its journal says that it is missing.
+- name: Ensure the directory of the node's secret exists
+  ansible.builtin.file:
+    path: /etc/jenkins-agent
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+# needrestart runs after every package install, a build's own among them,
+# and restarts each service that still runs on a replaced file.
+- name: Ensure /etc/needrestart/conf.d exists
+  ansible.builtin.file:
+    path: /etc/needrestart/conf.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Keep needrestart from restarting the agent
+  ansible.builtin.copy:
+    dest: /etc/needrestart/conf.d/jenkins-agent.conf
+    content: |
+      # Managed by Ansible (jenkins_agent role).
+      # A restart of the agent kills the build that runs on it. The agent
+      # takes up a new Java at its next start.
+      $nrconf{override_rc}{qr(^jenkins-agent\.service$)} = 0;
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Install the agent's launcher
+  ansible.builtin.copy:
+    src: jenkins-agent-launch.sh
+    dest: /usr/local/bin/jenkins-agent-launch.sh
+    owner: root
+    group: root
+    mode: "0755"
+  notify: Restart jenkins-agent
+
+- name: Install the agent's systemd unit
+  ansible.builtin.template:
+    src: jenkins-agent.service.j2
+    dest: /etc/systemd/system/jenkins-agent.service
+    owner: root
+    group: root
+    mode: "0644"
+  register: _jenkins_agent_unit
+  notify: Restart jenkins-agent
+
+- name: Enable and start the agent
+  ansible.builtin.systemd:
+    name: jenkins-agent
+    enabled: true
+    state: started
+    daemon_reload: true
+  # See the handler: a dry run can't start a unit it has not written.
+  when: not (ansible_check_mode and _jenkins_agent_unit is changed)

@@ -44,6 +44,18 @@ baseline_os_update_class: cluster
 # don't compound failure modes (operator design rule).
 baseline_unattended_reboot_time: "03:00"
 
+# The times of day (local) at which Ubuntu's own timers fetch the package
+# lists (apt-daily.timer) and install the updates from them
+# (apt-daily-upgrade.timer). Empty, the default, leaves a timer as Ubuntu
+# has it: the lists at any hour, the install between 06:00 and 07:00, and
+# a run that was missed while the host was off as soon as it boots. Set,
+# the timer runs at that time alone; the install goes after the lists. For
+# a host whose work can't have apt locked or a service restarted under it
+# at any hour. Setting or moving a time starts the timer's service there
+# and then, if that time has passed since the service last ran.
+baseline_apt_update_time: ""
+baseline_apt_upgrade_time: ""
+
 # /etc/hosts entries the baseline role manages on the host. Each list
 # item is a full line ("<ip> <name1> [name2 ...]"), managed as a single
 # blockinfile-marked block. Empty list removes the block.

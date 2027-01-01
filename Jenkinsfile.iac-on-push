@@ -52,6 +52,7 @@ pipeline {
                         set -euo pipefail
                         cd /work/Ansible
                         python3 -m unittest discover -s ansible/roles/dhcp_probe/tests
+                        python3 -m unittest discover -s ansible/roles/jenkins_agent/tests
                         python3 -m unittest discover -s scripts/rotation
                         python3 -m unittest discover -s scripts
                         python3 -m unittest discover -s support/iac-agent/tests

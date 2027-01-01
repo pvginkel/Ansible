@@ -1,0 +1,8 @@
+# Managed by Ansible (baseline role; see baseline_apt_update_time and
+# baseline_apt_upgrade_time). Replaces the hours Ubuntu gives this timer by
+# one fixed time. A run that was missed waits for the next day.
+[Timer]
+OnCalendar=
+OnCalendar=*-*-* {{ item.value }}
+RandomizedDelaySec=0
+Persistent=false

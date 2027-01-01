@@ -175,6 +175,41 @@
     state: absent
   when: baseline_os_update_class != 'standalone'
 
+- name: Ensure the drop-in directories of apt's pinned timers exist
+  ansible.builtin.file:
+    path: "/etc/systemd/system/{{ item.key }}.timer.d"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop: "{{ _baseline_apt_timers | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  when: item.value | length > 0
+
+- name: Pin apt's timers to their times
+  ansible.builtin.template:
+    src: apt-timer.conf.j2
+    dest: "/etc/systemd/system/{{ item.key }}.timer.d/20-baseline.conf"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ _baseline_apt_timers | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  when: item.value | length > 0
+  notify: Reload systemd
+
+- name: Leave apt's other timers to Ubuntu
+  ansible.builtin.file:
+    path: "/etc/systemd/system/{{ item.key }}.timer.d/20-baseline.conf"
+    state: absent
+  loop: "{{ _baseline_apt_timers | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  when: item.value | length == 0
+  notify: Reload systemd
+
 - name: Install per-host extra packages
   ansible.builtin.apt:
     name: "{{ baseline_extra_packages }}"

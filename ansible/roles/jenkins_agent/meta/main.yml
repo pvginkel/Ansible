@@ -1,0 +1,13 @@
+---
+galaxy_info:
+  role_name: jenkins_agent
+  author: pvginkel
+  description: A Jenkins inbound agent run by systemd on the host itself, whose builds can become root.
+  license: MIT
+  min_ansible_version: "2.16"
+  platforms:
+    - name: Ubuntu
+      versions:
+        - noble
+
+dependencies: []

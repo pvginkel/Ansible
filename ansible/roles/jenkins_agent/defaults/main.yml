@@ -1,0 +1,11 @@
+---
+# The controller, with its trailing slash.
+jenkins_agent_controller_url: https://jenkins.webathome.org/
+
+# The name of the node in Jenkins that this host is. The node is made in
+# Jenkins, not here.
+jenkins_agent_node: "{{ inventory_hostname }}"
+
+# The home of the user builds run as. The node's remote root directory in
+# Jenkins is this path too.
+jenkins_agent_home: /var/lib/jenkins-agent

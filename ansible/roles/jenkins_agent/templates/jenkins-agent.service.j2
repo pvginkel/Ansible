@@ -1,0 +1,26 @@
+# Managed by Ansible (jenkins_agent role).
+[Unit]
+Description=Jenkins inbound agent, node {{ jenkins_agent_node }}
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=jenkins
+WorkingDirectory={{ jenkins_agent_home }}
+RuntimeDirectory=jenkins-agent
+RuntimeDirectoryMode=0700
+# systemd reads the node's secret as root and gives the agent a copy of its
+# own, `agent_secret`. The directory and not the file, because a file that is
+# missing stops the unit before the launcher can say so.
+LoadCredential=agent:/etc/jenkins-agent
+ExecStart=/usr/local/bin/jenkins-agent-launch.sh {{ jenkins_agent_controller_url }} {{ jenkins_agent_node }} {{ jenkins_agent_home }}
+Restart=always
+RestartSec=30
+# What Java exits with on a stop.
+SuccessExitStatus=143
+# Builds run in this unit's control group. By default systemd stops the whole
+# unit when the kernel kills one process in it for memory.
+OOMPolicy=continue
+
+[Install]
+WantedBy=multi-user.target

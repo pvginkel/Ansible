@@ -40,3 +40,10 @@
   roles:
     - role: iac_agent
     - role: dhcp_probe
+
+- name: Apply the Jenkins agent
+  hosts: jenkins_agent
+  become: true
+  gather_facts: true
+  roles:
+    - role: jenkins_agent

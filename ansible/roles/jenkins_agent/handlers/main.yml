@@ -1,0 +1,9 @@
+---
+- name: Restart jenkins-agent
+  ansible.builtin.systemd:
+    name: jenkins-agent
+    state: restarted
+    daemon_reload: true
+  # A dry run on a new host has not written the unit, and the module fails
+  # on one it can't find.
+  when: not ansible_check_mode
