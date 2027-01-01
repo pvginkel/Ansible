@@ -36,6 +36,11 @@
 # store, and on k8s nodes the `ca.home` /etc/hosts pin) — which holds
 # for a host that lost its cert post-converge. For a brand-new VM use
 # rebuild-k8s.yml (full bootstrap), not this.
+#
+# A host whose certificate the controller signs
+# (ssh_host_cert_sign_on_controller in its host_vars) needs none of that.
+# For a brand-new VM of that kind this is the first playbook to run, and
+# site.yml connects to it afterwards as to any managed host.
 
 # Seed a transient known_hosts for the single pre-certificate
 # connection. For a VM Terraform builds from scratch the key comes from

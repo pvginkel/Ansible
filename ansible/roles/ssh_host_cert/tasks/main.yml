@@ -3,6 +3,7 @@
 # rebuild-k8s.yml), ordered last — after baseline so the homelab CA
 # root is in the system trust store, and after microk8s on k8s nodes
 # so the `ca.home` /etc/hosts pin those nodes need is already present.
+# A host the controller signs for needs none of that.
 
 - name: Assert the JWK provisioner password is available
   ansible.builtin.assert:
@@ -15,6 +16,7 @@
 
 - name: Install the step CLI
   ansible.builtin.import_tasks: install.yml
+  when: not ssh_host_cert_sign_on_controller
 
 - name: Issue or renew the SSH host certificate
   ansible.builtin.import_tasks: issue.yml

@@ -4,12 +4,15 @@
 # the Ansible controller; the unprivileged half (submitting the host
 # public key for signing) runs on the target. The password never
 # lands on the target; the host private key never leaves it — only
-# its public half is signed.
+# its public half is signed. With ssh_host_cert_sign_on_controller the
+# second half runs on the controller too, and only the public key and
+# the certificate travel.
 
 - name: Confirm the homelab root certificate is installed
   ansible.builtin.stat:
     path: /usr/local/share/ca-certificates/homelab-root.crt
   register: _ssh_host_cert_root
+  when: not ssh_host_cert_sign_on_controller
 
 - name: Require the homelab root certificate (baseline must have run)
   ansible.builtin.assert:
@@ -18,6 +21,7 @@
       The homelab CA root cert is missing from this host's trust store.
       ssh_host_cert needs the target to trust step-ca — baseline
       installs it, so ssh_host_cert must be ordered after baseline.
+  when: not ssh_host_cert_sign_on_controller
 
 - name: Confirm the ed25519 host key is present
   ansible.builtin.stat:
@@ -192,6 +196,7 @@
           - "{{ ssh_host_cert_host_key }}.pub"
       changed_when: true
       notify: Reload sshd
+      when: not ssh_host_cert_sign_on_controller
 
     # Skipped under --check: the sign command above is a real
     # state-change, so check-mode runs don't write the cert, and the
@@ -203,4 +208,75 @@
         owner: root
         group: root
         mode: "0644"
-      when: not ansible_check_mode
+      when:
+        - not ssh_host_cert_sign_on_controller
+        - not ansible_check_mode
+
+    # Skipped under --check like the signing on the target: nothing here
+    # can be previewed without having the CA sign a certificate. --root,
+    # as at the mint, because the controller may not trust the CA itself.
+    - name: Sign the host key on the controller
+      when:
+        - ssh_host_cert_sign_on_controller
+        - not ansible_check_mode
+      block:
+        - name: Read the public host key
+          ansible.builtin.slurp:
+            src: "{{ ssh_host_cert_host_key }}.pub"
+          register: _ssh_host_cert_pubkey
+
+        - name: Create a working directory on the controller
+          ansible.builtin.tempfile:
+            state: directory
+            prefix: ssh_host_cert_sign_
+          delegate_to: localhost
+          become: false
+          register: _ssh_host_cert_signdir
+          changed_when: false
+
+        - name: Write the public host key to the working directory
+          ansible.builtin.copy:
+            content: "{{ _ssh_host_cert_pubkey.content | b64decode }}"
+            dest: "{{ _ssh_host_cert_signdir.path }}/host_key.pub"
+            mode: "0644"
+          delegate_to: localhost
+          become: false
+          changed_when: false
+
+        - name: Have the CA sign the public host key
+          ansible.builtin.command:
+            argv:
+              - step
+              - ssh
+              - certificate
+              - --host
+              - --sign
+              - --token
+              - "{{ _ssh_host_cert_token.stdout }}"
+              - --ca-url
+              - "{{ ssh_host_cert_ca_url }}"
+              - --root
+              - "{{ _ssh_host_cert_ca_root }}"
+              - "{{ inventory_hostname }}"
+              - "{{ _ssh_host_cert_signdir.path }}/host_key.pub"
+          delegate_to: localhost
+          become: false
+          changed_when: false
+
+        - name: Install the host certificate on the target
+          ansible.builtin.copy:
+            src: "{{ _ssh_host_cert_signdir.path }}/host_key-cert.pub"
+            dest: "{{ ssh_host_cert_host_key }}-cert.pub"
+            owner: root
+            group: root
+            mode: "0644"
+          notify: Reload sshd
+      always:
+        - name: Remove the working directory on the controller
+          ansible.builtin.file:
+            path: "{{ _ssh_host_cert_signdir.path }}"
+            state: absent
+          delegate_to: localhost
+          become: false
+          changed_when: false
+          when: _ssh_host_cert_signdir.path is defined

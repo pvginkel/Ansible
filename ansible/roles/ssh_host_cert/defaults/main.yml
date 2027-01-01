@@ -30,6 +30,14 @@ ssh_host_cert_renewal_threshold_days: 14
 ssh_host_cert_ca_url: "https://ca.home"
 ssh_host_cert_provisioner: ansible-jwk
 
+# Whether the controller signs this host's key, for a host that can't
+# reach the CA. True in its host_vars, the controller reads the public
+# host key, has the CA sign it and puts the certificate on the host,
+# which then needs no step CLI, no CA root in its trust store and no name
+# for the CA. Such a host can have its certificate before baseline has
+# run on it (playbooks/reissue-host-cert.yml).
+ssh_host_cert_sign_on_controller: false
+
 # JWK provisioner password. The same fleet-wide vaulted secret
 # internal_tls uses — one provisioner, one password, both cert types.
 # Defined in group_vars/all/vips.yml; the role asserts it resolves.
