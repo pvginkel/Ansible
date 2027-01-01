@@ -97,8 +97,10 @@ session. For interactive administration:
 
 One `srvvaultN` is gone (PVE host down, disk failure, corruption).
 The other two hold quorum, the VIP rides the surviving leader, and
-clients are unaffected. Goal: rebuild the node and return it to a
-voter.
+clients are unaffected. One more node down stops OpenBao, so leave the
+other two alone until the node is back. Goal: rebuild the node and
+return it to a voter. It takes about 11 minutes
+([Drill log](#drill-log)).
 
 1. **Recreate the VM.** Terraform refuses to replace a prd VM, so
    destroy it on Proxmox first if it is still there, then apply —
@@ -121,21 +123,45 @@ voter.
    initialized, and routes the rebuilt node through `join.yml` — it
    targets a live initialized peer, so this works even when the
    rebuilt node is `srvvault1`. The leader then streams the Raft
-   snapshot and the static seal auto-unseals the node.
+   snapshot and the static seal auto-unseals the node. The node's own
+   journal (`journalctl -u openbao`) shows it as `storage.raft:
+   Installed remote snapshot`.
 
    (To converge only the rebuilt node, add
    `--limit '<srvvaultN>,localhost'` — `localhost` must stay in the
    limit or Play 0's known-hosts seeding is skipped.)
 
-3. **Verify.**
+3. **Give it its backup login.** The converge prints `OpenBao backup
+   pipeline not configured` for the rebuilt node: it holds no `backup`
+   secret_id, and a converge mints none. Without one, no backup is made
+   once this node leads. Copy the one the other nodes hold, which goes
+   over stdin and shows nowhere:
+
+   ```bash
+   ssh ansible@<other srvvaultN> 'sudo cat /etc/openbao/backup-secret-id' \
+     | ssh ansible@<srvvaultN> 'sudo install -o openbao -g openbao -m 0400 /dev/stdin /etc/openbao/backup-secret-id'
+   ssh ansible@<srvvaultN> 'sudo stat -c "%s bytes" /etc/openbao/backup-secret-id'
+   ```
+
+   Expect `36 bytes`; `0 bytes` means the other node gave nothing. Then
+   converge as in step 2 again, and see the timer:
+
+   ```bash
+   ssh ansible@<srvvaultN> 'systemctl list-timers openbao-backup.timer --no-pager'
+   ```
+
+   Expect one timer with a next run.
+
+4. **Verify.**
 
    ```bash
    BAO_ADDR=https://srvvaultN.home:8200 bao operator raft list-peers
+   bao operator raft autopilot state
    ```
 
-   Expect three voters. Confirm the VIP never moved off a surviving
-   node (`ip -br addr show` on each), and that a known secret reads
-   back on the rebuilt node.
+   Expect three voters, `Healthy: true` and `Failure Tolerance: 1`.
+   Confirm the VIP never moved off a surviving node (`ip -br addr show`
+   on each), and that a known secret reads back on the rebuilt node.
 
 ## 3 — Whole-cluster loss
 
@@ -1021,8 +1047,20 @@ rotation of the role, and after that with one the playbook mints (§5).
 
 Timings from the recovery drills:
 
-- **Single-node loss** — _TBD: record VM rebuild, converge, and
-  Raft-join durations from the single-node-loss drill._
+- **Single-node loss** (drill of 2027-01-01 on `srvvault3`, a
+  follower; times in UTC):
+
+  | | At | Took |
+  |---|---|---|
+  | Destroyed, with its disk | 12:57:32 | 6 s, the shutdown included |
+  | VM up | 12:58:58 | 50 s of `terraform apply` |
+  | Joined, with the leader's snapshot | 13:03:28 | 4m30s into the converge |
+  | Converged | 13:04:11 | 5m13s, of which 2m30s the new node's own play |
+  | Backup login in place (step 3) | 13:08:09 | 3m36s, the second converge |
+
+  A backup was made while the node was gone. The lead and the VIP
+  stayed on `srvvault1`, and a probe of `https://secrets` every second
+  had an answer each time.
 - **Whole-cluster loss** (drill of 2026-05-23) — converge of a
   fresh empty cluster took 6m32s; snapshot restore plus end-to-end
   verification (peers, kv read) finished ~5 min after that. Terraform
