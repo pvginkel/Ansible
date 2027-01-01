@@ -46,7 +46,16 @@ See [`docs/runbooks/proxmox-credentials.md`](../../docs/runbooks/proxmox-credent
 
 The from-scratch shape generates a per-VM SSH host keypair (`tls_private_key`), uploads a cloud-init snippet to the VM's `pve_node`, downloads the Ubuntu cloud image once per node, and writes `ansible/files/known_hosts.d/prd` with one entry per from-scratch VM. The module wires `initialization { user_data_file_id = ... }` onto the VM and stamps the cloud image as `scsi0`'s `file_id`. No SMBIOS UUID is pinned (bpg generates one on first apply); MACs are deterministic from `vm_id`.
 
-To touch a single VM during plan/apply, target it: `terraform plan -target='module.vm["<name>"]'`.
+To touch a single VM during plan/apply, give all three of its targets:
+
+```sh
+terraform plan \
+  -target='module.vm["<name>"]' \
+  -target='proxmox_virtual_environment_file.cloud_init["<name>"]' \
+  -target='tls_private_key.host_ed25519["<name>"]'
+```
+
+With the module's alone, Terraform takes along each change that waits in another VM's cloud-init snippet, and a rotation of the Ansible key changes them all. An adopted VM has no snippet and no key here, and the three targets hold for it too. They end in `Error: Invalid index` while another from-scratch VM in `vms.tf` is still to be created: create that one first.
 
 For a fresh state file or recovery from state loss, [`./import.sh`](import.sh) runs the import step for every entry in `local.vms` and skips ones already in state.
 
