@@ -4,8 +4,9 @@ pve_node: pve
 workload_class: background
 
 # Staggered unattended-upgrades reboot window per decisions.md
-# "Stagger reboot windows across the four standalone service VMs":
-# srviac=03:00, srvvault1=03:30, srvvault2=04:00, srvvault3=04:30.
+# "Stagger reboot windows across the standalone service VMs":
+# srviac=03:00, srvvault1=03:30, srvvault2=04:00, srvvault3=04:30,
+# srvk3stest=08:30.
 # No two srvvaultN reboot in the same window — quorum survives one
 # node rebooting, not two.
 baseline_unattended_reboot_time: "03:30"

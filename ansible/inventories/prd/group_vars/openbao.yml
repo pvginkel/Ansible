@@ -3,7 +3,7 @@
 # quiet window. Per-host reboot times are staggered in host_vars
 # (srvvault1=03:30, srvvault2=04:00, srvvault3=04:30) so quorum
 # survives one node rebooting, not two — see decisions.md
-# "Stagger reboot windows across the four standalone service VMs".
+# "Stagger reboot windows across the standalone service VMs".
 baseline_os_update_class: standalone
 
 # Static-netplan hosts on public DNS (8.8.8.8/8.8.4.4) plus the

@@ -59,5 +59,6 @@ ansible-playbook playbooks/site.yml --check --diff
   procedure that changes the material runs it. No job runs it.
 - `reissue-host-cert.yml` — recovery for a host whose SSH host
   certificate already lapsed; connects over a bootstrap channel that
-  does not depend on it.
+  does not depend on it. Also the first playbook to run on a new VM
+  whose certificate the controller signs (`ssh_host_cert_sign_on_controller`).
 - `adopt.yml`, `grow-disks.yml` — one-off operations.

@@ -8,7 +8,7 @@ Single root module managing every adopted production VM. The inventory of VMs li
 terraform/prd/
 ├── main.tf                  # `module "vm"` call into ../modules/managed-vm with for_each = local.vms; from-scratch resources (image download, host keys, cloud-init snippets) gated on `from_scratch = true` per VM.
 ├── vms.tf                   # local.vms — the per-VM inputs (vmid, smbios uuid, disks, NICs, tags, etc.).
-├── cloud-init.yaml.tftpl    # cloud-init template for from-scratch VMs (creates ansible user, pins SSH host key, installs qemu-guest-agent).
+├── cloud-init.yaml.tftpl    # cloud-init template for from-scratch VMs (creates ansible user, pins SSH host key, installs qemu-guest-agent, writes the static netplan or, for an all-DHCP VM, the nameservers its host_var declares).
 ├── variables.tf             # Provider inputs only (username, password, endpoint).
 ├── providers.tf             # bpg/proxmox provider config (incl. SSH for snippet uploads).
 ├── versions.tf              # Provider name bindings: bpg/proxmox + tls + homelab.
@@ -61,7 +61,7 @@ For a fresh state file or recovery from state loss, [`./import.sh`](import.sh) r
 
 ## Rebuilding or removing a VM
 
-Terraform never destroys a VM in this root. `managed-vm`'s VM resource carries `prevent_destroy`, so a plan that deletes or replaces one fails with `Error: Instance cannot be destroyed`. That covers a changed field that forces a new VM, a removed `vms.tf` entry, and a VM a failed create left tainted. Destroy the VM on Proxmox first: `qm destroy <vm_id>` on its `pve_node`. The next apply finds it gone and recreates it under its `vm_id`. To remove a VM, destroy it on Proxmox the same way, then drop its `vms.tf` entry and apply. Procedures: [`vm-rebuild.md`](../../docs/runbooks/vm-rebuild.md), [`k8s-rebuild.md`](../../docs/runbooks/k8s-rebuild.md). Doctrine: `decisions.md` "Production execution model".
+Terraform never destroys a VM in this root. `managed-vm`'s VM resource carries `prevent_destroy`, so a plan that deletes or replaces one fails with `Error: Instance cannot be destroyed`. That covers a changed field that forces a new VM, a removed `vms.tf` entry, and a VM a failed create left tainted. Destroy the VM on Proxmox first: `qm destroy <vm_id>` on its `pve_node`. The next apply finds it gone and recreates it under its `vm_id`. To remove a VM, destroy it on Proxmox the same way, then drop its `vms.tf` entry and apply. Procedures: [`vm-rebuild.md`](../../docs/runbooks/vm-rebuild.md), [`k8s-rebuild.md`](../../docs/runbooks/k8s-rebuild.md), [`test-vm.md`](../../docs/runbooks/test-vm.md). Doctrine: `decisions.md` "Production execution model".
 
 ## State
 

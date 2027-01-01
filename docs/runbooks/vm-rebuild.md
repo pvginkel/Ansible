@@ -19,6 +19,7 @@ What does **not** persist:
 | Scratch VM after a role change | Rebuild on demand; that's its job. |
 | k8s node | [k8s-rebuild.md](k8s-rebuild.md) — evict → `qm destroy` → `terraform apply` → `rebuild-k8s.yml`, one node at a time. |
 | Ceph node | Phase 5 — `noout` → drain → rebuild → reattach OSDs, `serial: 1`. |
+| `srvk3stest` | [test-vm.md](test-vm.md#rebuild) — whenever a test leaves it broken. It holds nothing to keep. |
 | `wrkdev` | Operator-scheduled. |
 | pve hosts | Never. Bare metal, fidelity-only. |
 

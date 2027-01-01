@@ -4,7 +4,9 @@ The mechanics behind `CLAUDE.md`'s standing rule that the operator runs every `t
 `terraform destroy` and `ansible-playbook` against real infrastructure. The rule is about
 **authority, not access** — the operator works in this same pod and sees the same `/work/<repo>`
 paths, so a command handed over is one Claude could technically have run. It holds regardless:
-`changed=N>0` and terraform state mutations are the operator's keystroke.
+`changed=N>0` and terraform state mutations are the operator's keystroke. The one exception is the
+test VM `srvk3stest`, which the sessions of the Pilot project "KubeCoder for others" alone apply,
+converge and rebuild themselves, by [its runbook](runbooks/test-vm.md#who-runs-this).
 
 ## The toolchain
 
@@ -138,8 +140,11 @@ When handing a command to the operator, use this exact shape:
   mid-command. Never include `--ask-vault-pass`: `ANSIBLE_VAULT_PASSWORD_FILE` is projected by
   `.kubecoder/config.yaml` and survives into the sidecar, so the vault unlocks automatically.
 - **Terraform:** `cd terraform/prd && cexec iac terraform apply`. It applies the working tree, so
-  push first and state never runs ahead of `main`. A push to `main` does not apply: `IaC/Build-Main`
-  only lints, validates and plans; convergence is the manual `IaC/Apply` job. The srviac shape is
+  push first and state never runs ahead of `main`. Where the plan has a cloud-init snippet in it, the
+  upload takes its SSH key from an ssh-agent alone, and none runs in this pod: start one for that
+  apply, `cexec iac ssh-agent sh -c 'ssh-add -q ~/.ssh/id_ed25519_pve && terraform apply'`. A push
+  to `main` does not apply: `IaC/Build-Main` only lints, validates and plans; convergence is the
+  manual `IaC/Apply` job. The srviac shape is
   `iac -c 'cd /work/Ansible/terraform/prd && terraform init -input=false && terraform apply'` — it
   applies pushed `main`, not the working tree, and it is the one that still works with Kubernetes
   down.

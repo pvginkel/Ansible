@@ -29,7 +29,7 @@ baseline_node_exporter: true
 # OS update policy for this host. See decisions.md "OS updates".
 #   cluster    — k8s/ceph nodes. unattended-upgrades is purged; the
 #                update.yml playbook owns drain+upgrade+reboot.
-#   standalone — VMs like srviac (and future OpenBao hosts).
+#   standalone — srviac, the OpenBao hosts and the test VM.
 #                unattended-upgrades is installed and configured to
 #                auto-reboot in a quiet window per
 #                `baseline_unattended_reboot_time`.
@@ -67,7 +67,10 @@ baseline_apt_upgrade_time: ""
 #   - prd k8s nodes (172.17.0.3 registry, 10.2.1.15 ca.home,
 #     group_vars/k8s_prd.yml) so containerd's image-pull DNS path
 #     and the internal_tls consumer don't depend on dnsmasq;
-#   - dev k8s node (192.168.178.43 registry-dev, group_vars/k8s_dev.yml).
+#   - dev k8s node (192.168.178.43 registry-dev, group_vars/k8s_dev.yml);
+#   - the test VM srvk3stest (10.2.1.9 registry, 10.2.1.7
+#     jenkins.webathome.org, host_vars), which resolves no other name of
+#     the homelab.
 # DHCP hosts under homelab dnsmasq do not need this — their DNS already
 # resolves the .home names.
 baseline_etc_hosts_entries: []

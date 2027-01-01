@@ -1,16 +1,5 @@
 # Roles
 
-One role per concern. Each role is self-contained: `defaults/`, `vars/`, `tasks/`, `handlers/`, `templates/`, `files/`, `meta/`.
+One role per concern. Each role is self-contained: `defaults/`, `vars/`, `tasks/`, `handlers/`, `templates/`, `files/`, `meta/`. Its own `README.md` says what it does and where it is applied.
 
-Planned roles (in rough build order):
-
-1. `bootstrap` — make a fresh host Ansible-manageable: `ansible` user, SSH key, sudoers, Python.
-2. `baseline` — OS hygiene: hostname, timezone, apt cache, unattended-upgrades, SSH hardening, UFW.
-3. `microk8s` — install, configure, join a cluster node.
-4. `microceph` — install, configure, join a cluster node.
-5. `proxmox_host` — Proxmox PVE host config.
-6. `openbao` — OpenBao 3-node Raft cluster bring-up with static-seal auto-unseal (Phase 2).
-
-Reusable sub-roles — no host-class of their own, consumed by the roles above via `include_role` with per-call vars:
-
-- `keepalived` — render one Keepalived VRRP instance (VIPs in front of the HA clusters).
+Most are applied to a host class by a playbook. The reusable ones, such as `keepalived` and `internal_tls`, have no host class of their own: the other roles pull them in through `include_role` with per-call vars.

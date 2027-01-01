@@ -105,10 +105,17 @@ cd ansible && poetry run ansible srvk8s1,srvk8s2,srviac -m ping
   there is no client-side fallback to the bare key. Offer `ssh-ed25519` alone.
 - A certificate that is *missing* rather than expired (cloud-init regenerating
   host keys on a new instance-id) has the same symptom and the same fix.
-- For a brand-new VM, use `rebuild-k8s.yml` — full bootstrap — not this.
+- For a brand-new VM, use `rebuild-k8s.yml` — full bootstrap — not this. The exception is a VM whose
+  certificate the controller signs (`ssh_host_cert_sign_on_controller` in its host_vars, today the
+  test VM `srvk3stest`): there this playbook comes first and `site.yml` after it
+  ([`test-vm.md`](test-vm.md#3-the-certificate-and-everything-else)).
 - **srvk8sdev** is off more than it is on, and `IaC/Scheduled Certs` skips a dev host it cannot
   reach, so its certificate lapses while it is off. Re-issue it when it is back:
   `-e reissue_target=srvk8sdev`, by the "VMs Terraform builds from scratch" path above.
+- **srvk3stest** is switched off while wrkmariska runs. Nothing skips it, so `IaC/Scheduled Certs` is
+  red on a Friday when it is off, and its certificate can lapse once it was off for more than a week
+  ([`test-vm.md`](test-vm.md#while-it-is-switched-off)). Re-issue it the same way, with
+  `-e reissue_target=srvk3stest`.
 - Renewal design and the role's inputs: `ansible/roles/ssh_host_cert/README.md`.
   CA-side provisioner setup: [`step-ca-bootstrap.md`](step-ca-bootstrap.md). Replacing the CA's
   key: [`ssh-host-ca-rotation.md`](ssh-host-ca-rotation.md).

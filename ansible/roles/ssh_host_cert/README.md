@@ -19,13 +19,20 @@ after `baseline` (and, on k8s nodes, after `microk8s`).
 It needs no per-inclusion vars: principals and paths are derived from
 `inventory_hostname` and role defaults.
 
+A host that can't reach the CA sets `ssh_host_cert_sign_on_controller`
+in its `host_vars`, and the controller then has the CA sign for it.
+Set it there and never with `-e`, since the weekly renewal reads it
+there too. Today that is the test VM `srvk3stest`
+([`test-vm.md`](../../../docs/runbooks/test-vm.md)), which doesn't
+resolve `ca.home`.
+
 ## Behaviour
 
 1. **Install** — adds Smallstep's apt repository and installs
    `step-cli` (a verbatim parallel of `internal_tls`'s install step;
    each role owns its dependency). Only a host without `step-cli`
    refreshes apt, so a source that doesn't answer costs no other host
-   its renewal.
+   its renewal. Skipped where the controller signs.
 2. **Check** — `ssh-keygen -L` against the existing certificate; the
    role re-signs when the certificate is missing or within
    `ssh_host_cert_renewal_threshold_days` of expiry, and is otherwise
@@ -38,6 +45,11 @@ It needs no per-inclusion vars: principals and paths are derived from
    - On the **target**: `step ssh certificate --host --sign --token …`
      signs the existing `ssh_host_ed25519_key.pub` into
      `ssh_host_ed25519_key-cert.pub`. The host private key never moves.
+   - With `ssh_host_cert_sign_on_controller` the second half runs on the
+     **controller** as well: it reads the public host key, has the CA
+     sign it and puts the certificate on the host. Only the public key
+     and the certificate travel. Like the signing on the target, it is
+     skipped under `--check`.
 4. **Activate** — write a `sshd_config.d` drop-in with `HostKey` +
    `HostCertificate`, validate the merged config with `sshd -t`, and
    notify a `reload` (not restart — the running SSH connection
@@ -87,6 +99,7 @@ All optional — see `defaults/main.yml`.
 | `ssh_host_cert_renewal_threshold_days` | `14` | Re-sign when fewer than this many days remain. |
 | `ssh_host_cert_ca_url` | `https://ca.home` | Homelab CA endpoint. |
 | `ssh_host_cert_provisioner` | `ansible-jwk` | step-ca provisioner (SSH host policy required). |
+| `ssh_host_cert_sign_on_controller` | `false` | The controller has the CA sign, for a host that can't reach it. |
 
 `ssh_host_cert_jwk_provisioner_password` defaults to the fleet-wide
 vaulted `internal_tls_jwk_provisioner_password` (`group_vars/all/vips.yml`)
@@ -99,7 +112,10 @@ The role asserts it resolves.
   on `PATH`. The token mint anchors CA trust against the repo's copy
   of the homelab root (`roles/baseline/files/homelab-root.crt`).
 - **Target**: `baseline` must have run — the role asserts the homelab
-  root cert is in the trust store so the target trusts `ca.home`.
+  root cert is in the trust store so the target trusts `ca.home`. A
+  host that the controller signs for needs neither that nor the `step`
+  CLI, so it can have its certificate before anything else has run on
+  it, with `playbooks/reissue-host-cert.yml`.
 - The `ansible-jwk` provisioner must have `enableSSHCA: true` and SSH
   host claims (47-day default duration). Its SSH host **policy** is
   left empty (allow-all on principals). What scopes a forged cert is

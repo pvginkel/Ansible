@@ -203,7 +203,7 @@ last 47 days, so at 48 every certificate is inside the threshold. The
 role re-signs each one and reloads sshd, with no code change.
 
 The playbook reaches `managed:!ceph_prd`: pve, pve1, pve2, srvk8s1–4,
-srvk8sdev, wrkdev, srviac and srvvault1–3. It does not reach:
+srvk8sdev, wrkdev, srviac, srvk3stest and srvvault1–3. It does not reach:
 
 - **srvceph1–3** (`ceph_prd`). No site playbook converges them, so
   they carry no host certificate and have nothing to re-sign.
@@ -220,6 +220,9 @@ srvk8sdev, wrkdev, srviac and srvvault1–3. It does not reach:
   ```sh
   poetry run ansible-playbook playbooks/reissue-host-cert.yml -e reissue_target=srvk8sdev -e ssh_host_cert_renewal_threshold_days=48
   ```
+- **srvk3stest while it is off**, as it is while wrkmariska runs
+  ([`test-vm.md`](test-vm.md#while-it-is-switched-off)). What goes for
+  srvk8sdev goes for it, with its own name in the two commands.
 - **KubeCoder environments.** The KubeCoder controller signs their
   certificates through step-ca, and Ansible never touches them.
   Step 5 covers them.

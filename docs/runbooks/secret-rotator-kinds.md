@@ -175,7 +175,8 @@ them the one you work from. Slice 060.
 
 The hosts are the Ansible inventory's group `ansible_key`, read when the plan is built:
 
-- `ansible_key_always_up`, reached over SSH: pve, pve1, pve2, srviac, srvk8s1–4 and srvvault1–3;
+- `ansible_key_always_up`, reached over SSH: pve, pve1, pve2, srviac, srvk3stest, srvk8s1–4 and
+  srvvault1–3;
 - `ansible_key_may_be_off`, reached through their PVE node's guest agent: srvk8sdev, wrkdev, and
   `wrkscratchk8s1` and `wrkscratchk8s2` while they exist. A rotation starts one that is off, and
   shuts it down again. One that runs, as wrkdev does by default, stays running.
@@ -275,7 +276,7 @@ no `you` line. The key has no stamp, so the kind's first night rotates it.
 | Step | What it reads, and what it does |
 | --- | --- |
 | `vm.start` | `start srvk8sdev if it is off`, and the same for `wrkdev`, `wrkscratchk8s1` and `wrkscratchk8s2` |
-| `ssh_key.reach` | `check that the 11 hosts reached over SSH answer` |
+| `ssh_key.reach` | `check that the 12 hosts reached over SSH answer` |
 | `ssh.keygen` | silent: a new ed25519 pair |
 | `ansible.run` | `authorise the new key for ansible on every host and log in with it`: `playbooks/rotate-ansible-key.yml` adds the new public half, then logs in to each host with the new private half |
 | `github.commit` | `commit ansible/roles/bootstrap/files/ansible.pub to pvginkel/Ansible`: on `main`, for the bootstrap role and Terraform's cloud-init |
@@ -323,11 +324,11 @@ EOF
 
 - Two paths. Without `ansible-playbook`, every `ansible.run` fails with `ansible-playbook is not on
   the PATH` before it changes anything: stop.
-- `always up: pve pve1 pve2 srviac srvk8s1 srvk8s2 srvk8s3 srvk8s4 srvvault1 srvvault2 srvvault3`,
-  `may be off: srvk8sdev wrkdev wrkscratchk8s1 wrkscratchk8s2`, then `None`. In place of the `None`,
-  `<host> does not answer: …` names a host that is down: on such a night the run skips the plan,
-  with that line on the card. A host that refuses the login counts as an answer here, and fails the
-  playbook's check below.
+- `always up: pve pve1 pve2 srviac srvk3stest srvk8s1 srvk8s2 srvk8s3 srvk8s4 srvvault1 srvvault2
+  srvvault3`, `may be off: srvk8sdev wrkdev wrkscratchk8s1 wrkscratchk8s2`, then `None`. In place of
+  the `None`, `<host> does not answer: …` names a host that is down: on such a night the run skips
+  the plan, with that line on the card. A host that refuses the login counts as an answer here, and
+  fails the playbook's check below.
 - The public half that `ansible.pub` holds, `ssh-ed25519 … ansible`. `HTTP 401`: GitHub refuses the
   token. The repository is public, so this read shows only that GitHub takes the token. That it can
   write is what `rotator-token.py --check` tried.
@@ -400,7 +401,7 @@ EOF
 - `{'key_rotation_vm_srvk8sdev': 'pve/919', 'key_rotation_vm_wrkdev': 'pve/112',
   'key_rotation_vm_wrkscratchk8s1': 'absent', 'key_rotation_vm_wrkscratchk8s2': 'absent'}` while no
   scratch VM exists.
-- The `PLAY RECAP`: `localhost`, the 11 always-up hosts, srvk8sdev and wrkdev, each `changed=0
+- The `PLAY RECAP`: `localhost`, the 12 always-up hosts, srvk8sdev and wrkdev, each `changed=0
   unreachable=0 failed=0`. Every host holds the key, and the check changes nothing.
 - `changed=1` on a host: its `authorized_keys` lacks the key the leaf holds, though Ansible logs in
   there. Read which key it takes before you go on.
@@ -436,7 +437,9 @@ rollback puts it back only until the plan is done.
 Read the plan again, as above. Then **the way in that doesn't need this key**: from here on a
 person's way in without OpenBao is the account `pvginkel`, its key
 `ansible/roles/bootstrap/files/pvginkel.pub`. Every machine needs it, with the key and a working
-sudo. It was tried on every host on 2026-12-31. The last value of each host is how many keys
+sudo. It was tried on every host on 2026-12-31, but for srvk3stest, which came after. There the
+account has no password, on purpose, since a build is root on that VM; one that Ansible is locked out
+of is rebuilt ([`test-vm.md`](test-vm.md#rebuild)). The last value of each host is how many keys
 `ansible` has there:
 
 ```sh
@@ -444,16 +447,17 @@ cd /work/Ansible/ansible && cexec iac poetry run ansible ansible_key_always_up -
   -a "id -nG pvginkel; passwd -S pvginkel | cut -d' ' -f2; grep -cF '$(cut -d' ' -f2 roles/bootstrap/files/pvginkel.pub)' ~pvginkel/.ssh/authorized_keys; grep -c . ~ansible/.ssh/authorized_keys"
 ```
 
-**Reading:** for each of the 11 hosts `CHANGED | rc=0` and four lines:
+**Reading:** for each of the 12 hosts `CHANGED | rc=0` and four lines:
 
 - groups with `sudo` among them;
-- `P`: a password is set, which `sudo` asks for;
+- `P`: a password is set, which `sudo` asks for. On srvk3stest `L`, no password;
 - `1`: the key is there;
-- the number of `ansible`'s keys, `1` on every host on 2026-12-31. Note them in your report: the
-  morning after the rotation, each host must have the same number.
+- the number of `ansible`'s keys, `1` on each of the other 11 on 2026-12-31. Note them in your
+  report: the morning after the rotation, each host must have the same number.
 
-`no such user`, `L`, `NP` or a `0` in the third line: that way in is broken there. Stop. The check
-doesn't reach the hosts that may be off: srvk8sdev, wrkdev and the scratch VMs.
+`no such user`, an `L` on any other host, `NP` or a `0` in the third line: that way in is broken
+there. Stop. The check doesn't reach the hosts that may be off: srvk8sdev, wrkdev and the scratch
+VMs.
 
 **The drift job is green.** Otherwise the build after the night can't show that the rotation alone
 changed something:
@@ -483,10 +487,11 @@ rotation.
 
 What a night of this kind does:
 
-- Every always-up host must answer. One that doesn't skips the plan the quiet way: no rotation, no
-  rollback, no Telegram. The card lists it, `` `iac/ansible-ssh-key`: its ssh-key plan of private:
-  <host> does not answer: ssh: connect to host <host> port 22: … ``, and the key is due again the
-  next night. A host that answers and refuses the key fails the plan.
+- Every always-up host must answer. One that doesn't, as srvk3stest while it is switched off for
+  wrkmariska ([`test-vm.md`](test-vm.md#while-it-is-switched-off)), skips the plan the quiet way: no
+  rotation, no rollback, no Telegram. The card lists it, `` `iac/ansible-ssh-key`: its ssh-key plan
+  of private: <host> does not answer: ssh: connect to host <host> port 22: … ``, and the key is due
+  again the next night. A host that answers and refuses the key fails the plan.
 - srvk8sdev, off by default, is started through its node, and its guest agent gets up to 15 minutes.
   Once the plan ends, whatever its outcome, the run shuts it down again. Past the 15 minutes the
   plan is skipped the same quiet way, and srvk8sdev is shut down again. wrkdev goes the same way
@@ -494,7 +499,7 @@ What a night of this kind does:
   Terraform builds it with the committed key.
 - The commit, `rotate the ansible user's SSH key (secret-rotator)`, lands on Ansible's `main` and
   starts `IaC/Build-Main`. From then until the next apply of `terraform/prd`, every prd plan
-  replaces the cloud-init snippets of the nine VMs that Terraform built from scratch. `IaC/Scheduled
+  replaces the cloud-init snippets of the ten VMs that Terraform built from scratch. `IaC/Scheduled
   Drift` passes that, and fails on any other change. The apply re-renders them and changes no VM.
 - Each running environment that holds the key restarts, Ansible's alone, and writes the new key to
   `~/.ssh/id_ed25519_ansible` at its start. srviac's `iac` containers take it from the leaf at their
@@ -515,9 +520,9 @@ down on pve` and `rotated`:
 - `start srvk8sdev if it is off · srvk8sdev started on pve: it is shut down again after the plan`,
   `start wrkdev if it is off · wrkdev runs on pve: left running`, and `start wrkscratchk8s1 if it is
   off · wrkscratchk8s1 does not exist: nothing to start`, the same for `wrkscratchk8s2`;
-- `check that the 11 hosts reached over SSH answer · 11 hosts answer`;
-- `authorise the new key for ansible on every host and log in with it · <n> hosts ok, 13 changed`:
-  the recap's hosts, `localhost` among them, with the 11 always-up hosts, srvk8sdev and wrkdev
+- `check that the 12 hosts reached over SSH answer · 12 hosts answer`;
+- `authorise the new key for ansible on every host and log in with it · <n> hosts ok, 14 changed`:
+  the recap's hosts, `localhost` among them, with the 12 always-up hosts, srvk8sdev and wrkdev
   changed;
 - `commit ansible/roles/bootstrap/files/ansible.pub to pvginkel/Ansible · <sha7>:
   ansible/roles/bootstrap/files/ansible.pub committed to main`;
@@ -525,7 +530,7 @@ down on pve` and `rotated`:
 - `switch srviac's copy of the key to the new one · /var/lib/iac/ansible-ssh-key/id_ed25519_ansible
   holds the new key, SHA256:<fingerprint>`;
 - the sync of `kubecoder-prd/kubecoder-secret-catalog` and the rollout of the controller;
-- `take the old key for ansible off every host · <n> hosts ok, 13 changed`.
+- `take the old key for ansible off every host · <n> hosts ok, 14 changed`.
 
 **The new key in its places**, from the pod, which has restarted since:
 
@@ -555,7 +560,7 @@ cd ansible && cexec iac poetry run ansible ansible_key_always_up -m shell \
 - `status: stopped`: the run shut srvk8sdev down again, read with the pod's key alone. The standing
   card, as [§ Reading a night](secret-rotator-go-live.md#reading-a-night) finds it, has no section
   *VMs left up*.
-- Each of the 11 hosts `CHANGED | rc=0` with `0`, `1`, and the number it had before the commit. The
+- Each of the 12 hosts `CHANGED | rc=0` with `0`, `1`, and the number it had before the commit. The
   old half is gone, the new one is there, and no other key of `ansible` went with it. Ansible is
   root on the hosts, so the path has to name `~ansible`: a bare `~` is root's file, which never held
   the key.
@@ -582,7 +587,7 @@ login() {  # login <key file> <known_hosts> <host key algorithms> <host>
     -o ConnectTimeout=10 -o ConnectionAttempts=20 -o UserKnownHostsFile="$2" \
     -o GlobalKnownHostsFile=/dev/null -o HostKeyAlgorithms="$3" "ansible@$4" echo LET IN </dev/null 2>&1 | tail -n 1; }
 ca=ansible/files/known_hosts.d/homelab algs=ssh-ed25519-cert-v01@openssh.com,ssh-ed25519
-for h in pve pve1 pve2 srviac srvk8s{1..4} srvvault{1..3} wrkdev; do
+for h in pve pve1 pve2 srviac srvk3stest srvk8s{1..4} srvvault{1..3} wrkdev; do
   echo "$h: old: $(login "$f" $ca $algs $h) new: $(login ~/.ssh/id_ed25519_ansible $ca $algs $h)"; done
 read -r node vmid < <(ssh -o BatchMode=yes ansible@pve 'sudo pvesh get /cluster/resources --type vm --output-format json' </dev/null \
   | jq -r '.[] | select(.name == "srvk8sdev") | "\(.node) \(.vmid)"')
@@ -608,18 +613,18 @@ is off.
 
 - `version <n> is the old key: 1`. `0`: the previous version isn't the key of before this rotation,
   so the rest proves nothing about it. Set `v` to the version that was current before the night.
-- 12 lines `<host>: old: ansible@<host>: Permission denied (publickey…). new: LET IN`. `old: LET
+- 13 lines `<host>: old: ansible@<host>: Permission denied (publickey…). new: LET IN`. `old: LET
   IN`: the host still takes the old key. Read its `authorized_keys` and the removal run's output in
   the night's console.
 - `srvk8sdev: pve 919 stopped`, then `in its file: old 0 new 1 all <n>`, then its own line, like the
-  twelve above. A `Connection refused` or a timeout instead of `Permission denied` is no refusal:
+  thirteen above. A `Connection refused` or a timeout instead of `Permission denied` is no refusal:
   run the block again. On wrkdev it means that wrkdev is off: start it first, and shut it down
   after.
 - `status: stopped`.
 
 **Settles:** slice 060's V09 (the add run logged in to every host with the new key before OpenBao
 was written, exactly the old half is gone, each host's number of keys is unchanged) and V11 (the
-guest-agent path to srvk8sdev: `13 changed` twice, and its own lines here). On a host where
+guest-agent path to srvk8sdev: `14 changed` twice, and its own lines here). On a host where
 `ansible` had one key, the unchanged number shows only that nothing else was added or removed. That
 another key stays is what the playbook's own test holds.
 
@@ -635,7 +640,7 @@ jcurl "$drift/consoleText" | sed 's/^\[[0-9]\{4\}-[0-9T:.Z-]*\] //' \
 ```
 
 **Reading:** a time after the rotation, and `check-terraform-drift: not drift — the plan only
-re-renders cloud-init snippets, which no running VM reads:` with the nine snippets' addresses, or
+re-renders cloud-init snippets, which no running VM reads:` with the ten snippets' addresses, or
 `No changes.` once `terraform/prd` was applied since.
 
 - **Don't go by the result alone.** While srvk8sdev is off the build is `UNSTABLE` at best, and

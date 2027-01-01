@@ -47,7 +47,9 @@ back full output for parsing, not "looks good."
 The operator works in this same pod and sees the same `/work/<repo>` paths, so this is a rule about
 **authority, not access**. `changed=N>0` and terraform state mutations are the operator's keystroke.
 A slice may deviate from this where the operator rules so in its plan, and only as far as that
-ruling reaches.
+ruling reaches. One exception stands: the sessions of the Pilot project "KubeCoder for others", and
+of no other project, apply, converge and rebuild the test VM `srvk3stest` themselves, within the
+limits of [`docs/runbooks/test-vm.md`](docs/runbooks/test-vm.md).
 
 A push to `main` is safe — `IaC/Build-Main` only runs the root unit tests, lints, validates, plans and runs the destroy check,
 and starts the SOPs site's `Publish` workflow when the push touched `docs/runbooks/`. Convergence is the separate manual `IaC/Apply` job; never start it.
@@ -103,7 +105,7 @@ named after its registry key; slices 056–059 cite them as `/work/scratch/<Mono
 work rolls through, so `track_build.py` follows their Argo CD roll: `DevGuidesDeploy` (a DevGuides
 build, which a JenkinsPipelineUtils push starts too) and `PilotDeploy` (a PilotApp promotion, which
 Pilot places here). `PipelinesDeploy`, pipelines.home's deploy repo, is declared as well, though no
-build has pinned into it since JenkinsPipelineUtils' own job went (AIWF-81, ANS-436). `PilotApp` is
+build has pinned into it since JenkinsPipelineUtils' own job went. `PilotApp` is
 not declared, its setup wanting a postgres this environment does not run, so `PilotDeploy`'s test verb, which overlays `../PilotApp`'s architecture
 model, needs a `/work/PilotApp` clone first. The set is
 declared in `.kubecoder/config.yaml`; adding an ordinary entry needs no restart — clone it to the

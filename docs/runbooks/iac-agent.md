@@ -38,7 +38,9 @@ Convergence is `IaC/Apply`, started by hand once the validation is green. The jo
    one stage, one call. The guard has to run against the commit being applied, not a different
    build, and a second call would plan again in a fresh clone, so the plan applied is the plan
    checked.
-2. Runs `site.yml --limit '!iac_agent'`.
+2. Runs `site.yml --limit '!iac_agent'`. While the test VM `srvk3stest` is switched off, this stage
+   converges the other hosts and then fails, so the build stops before the next three
+   ([test-vm.md](test-vm.md#while-it-is-switched-off)).
 3. Runs `site-openbao.yml`.
 4. Runs `site-k8s.yml --limit k8s_prd`.
 5. Converges `srvk8sdev` last, in a stage that can only ever downgrade the build to UNSTABLE.

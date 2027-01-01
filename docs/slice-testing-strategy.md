@@ -7,12 +7,13 @@ execute it".
 gap.** What Ansible and Terraform do is converge real machines; the only honest proof is a run
 against them, and those runs are the operator's, but for one VM (§ 5). So this procedure is short,
 and it ends with work owed to the operator rather than a green tick. Three things do have a suite.
-The Python beside them: the root component runs the unit tests in `ansible/roles/dhcp_probe/tests`,
-`scripts/rotation`, `scripts`, `support/iac-agent/tests` and `.vscode`. And the openbao role's
-`tasks/approle.yml`: the `ansible` component runs `ansible/roles/openbao/tests/approle/run.sh`,
-which converges that file against a throwaway dev OpenBao in the `iac` sidecar, normally and with
-`--check`. A dev server stands in for the API approle.yml talks to, not for the hosts the rest of
-the role configures. And `ansible/playbooks/rotate-ansible-key.yml`: the `ansible` component runs
+The scripts beside them: the root component runs the unit tests in `ansible/roles/dhcp_probe/tests`,
+`ansible/roles/jenkins_agent/tests`, `scripts/rotation`, `scripts`, `support/iac-agent/tests` and
+`.vscode`. And the openbao role's `tasks/approle.yml`: the `ansible` component runs
+`ansible/roles/openbao/tests/approle/run.sh`, which converges that file against a throwaway dev
+OpenBao in the `iac` sidecar, normally and with `--check`. A dev server stands in for the API
+approle.yml talks to, not for the hosts the rest of the role configures. And
+`ansible/playbooks/rotate-ansible-key.yml`: the `ansible` component runs
 `ansible/playbooks/tests/rotate-ansible-key/run.sh`, which runs it against local stand-ins for its
 hosts, with a fake `qm` and a fake `ssh` that takes the proof's login; a real sshd, sudo on a PVE
 node and the guest agent stay the live run's.
@@ -29,7 +30,7 @@ each expected at `changed=0`, then deletes AppRole `rotator` and expects `--chec
 045's HTTP 404 reading the role_id of an AppRole not yet created), applies again and runs `--check`
 once more.
 
-Treat a green gate as what it is: syntax and style, the unit-tested Python's own logic,
+Treat a green gate as what it is: syntax and style, the unit-tested scripts' own logic,
 approle.yml's behaviour against a dev server and rotate-ansible-key.yml's against stand-ins. It says
 nothing about whether the rest of the roles converge, whether they are idempotent, or whether they
 do the right thing. **Never record a verification item as satisfied on the strength of a green gate

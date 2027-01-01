@@ -34,7 +34,8 @@ projects:
   ansible:
     description: >-
       Roles, playbooks and inventories for every managed host. Applying these
-      against real infrastructure is the operator's keystroke, never an agent's.
+      against real infrastructure is the operator's keystroke, never an agent's,
+      but for the one VM of docs/runbooks/test-vm.md.
     # Default cwd (ansible/) is deliberate: ansible-lint only picks up
     # roles_path from ansible.cfg when it runs beside it, and without that
     # every `roles:` reference fails syntax-check. yamllint needs the root

@@ -5,11 +5,11 @@ wired, what runs where, and the failure characteristics a new operator needs to 
 touching anything.
 
 **Provenance.** The hardware facts here were read from the live machines on **2026-08-09**, and
-`pve`'s memory on **2027-01-01**. They are deliberately *not* derived from the repo, because the
-repo does not record them: there are no CPU, RAM, or physical-disk facts for `pve`/`pve1`/`pve2`
-anywhere in `Ansible` or `AnsibleSpecs`, and `host_vars/pve1.yml` and `host_vars/pve2.yml` do not
-exist. This document is the only written record of the physical layer. Re-verify it after any
-hardware change — nothing regenerates it.
+`pve`'s memory on **2027-01-01**, before srvk3stest, whose 6 GiB §6 adds to it. They are
+deliberately *not* derived from the repo, because the repo does not record them: there are no CPU,
+RAM, or physical-disk facts for `pve`/`pve1`/`pve2` anywhere in `Ansible` or `AnsibleSpecs`, and
+`host_vars/pve1.yml` and `host_vars/pve2.yml` do not exist. This document is the only written
+record of the physical layer. Re-verify it after any hardware change — nothing regenerates it.
 
 The logical layer (networks, VM shapes, MAC scheme, affinity classes) *is* repo-derived and
 is cited to its source, so those sections stay true as long as the code does.
@@ -106,6 +106,9 @@ so a rebuilt PVE node needs its bridges configured by hand.
     drops off the LAN whenever the in-cluster DHCP is down, as it did on 2026-09-25. Making it
     static needs a worker re-join, because its kubelet serving cert names the old address
     (`runbooks/static-address.md`).
+  - **srvk3stest takes its address from a reservation and its DNS from elsewhere.** It resolves
+    through public DNS alone, without `.home`, because it stands in for a machine outside the
+    homelab ([`runbooks/test-vm.md`](runbooks/test-vm.md)).
   - Ceph nodes: static too, but set by hand in the guest. Their host_vars carry no addresses,
     because the Ceph fleet isn't Ansible-managed yet (§4).
   - Every static host's name lives in DnsmasqDeploy's static-hosts
@@ -194,7 +197,7 @@ custom switch port profiles are defined.
 
 ## 4. What runs on the hardware
 
-Terraform manages 12 production VMs (`terraform/prd`) plus 2 disposable scratch nodes
+Terraform manages 13 production VMs (`terraform/prd`) plus 2 disposable scratch nodes
 (`terraform/scratch`, currently not provisioned). Several legacy guests exist in Proxmox only.
 
 ### Terraform-managed production VMs
@@ -213,6 +216,7 @@ Terraform manages 12 production VMs (`terraform/prd`) plus 2 disposable scratch 
 | srvvault2 | 914 | pve1 | 2 | 1 GiB | 24G | OpenBao Raft peer |
 | srvvault3 | 915 | pve2 | 2 | 1 GiB | 24G | OpenBao Raft peer |
 | srviac | 920 | pve | 2 | 3 GiB | 32G | Jenkins agent / Terraform+Ansible runner / DHCP probe |
+| srvk3stest | 921 | pve | 4 | 6 GiB | 40G, on `local-lvm-ssd` | test VM: Jenkins agent on which KubeCoder's install documentation is run ([test-vm.md](runbooks/test-vm.md)) |
 
 Kubernetes is microk8s **v1.35.6** on Ubuntu 24.04.4, containerd 2.1.6, Calico in VXLAN mode.
 The three Ceph VMs are configured as `1 core × 3 sockets` rather than `3 × 1` — three vCPUs
@@ -278,17 +282,17 @@ Four facts that together define what this cluster can and cannot survive.
 no jobs. Nothing migrates or restarts automatically. A node loss means its guests are down
 until a human intervenes.
 
-**Every node is 80–87% RAM-committed, with ballooning disabled fleet-wide**
+**Every node is 85–87% RAM-committed, with ballooning disabled fleet-wide**
 (`memory_floating_mb` is unset on every VM, so allocations are fixed):
 
 | Node | Allocated to running VMs | Physical | Committed |
 |---|---|---|---|
-| pve | 100 GiB | 125 GiB | ~80% |
+| pve | 106 GiB | 125 GiB | ~85% |
 | pve1 | 27 GiB | 31 GiB | ~87% |
 | pve2 | 27 GiB | 31 GiB | ~87% |
 
 The consequence is the important part: **there is nowhere to fail a node over to.** If `pve1`
-dies, its 27 GiB of guests do not fit on `pve` (25 GiB headroom) or on `pve2` (4 GiB). The
+dies, its 27 GiB of guests do not fit on `pve` (19 GiB headroom) or on `pve2` (4 GiB). The
 design absorbs a node loss through *service-level* redundancy — Ceph 3× replication, the k8s
 dqlite quorum, the OpenBao Raft quorum — not through VM mobility. Recovery from a dead node
 is "repair or rebuild that node", never "move its VMs".
