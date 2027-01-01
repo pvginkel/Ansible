@@ -133,7 +133,10 @@ $EDITOR terraform/prd/vms.tf
 # 4. Catch tfstate up to PVE
 cd terraform/prd
 terraform refresh -target='module.vm["<host>"]'
-terraform plan -target='module.vm["<host>"]'  # expect zero diff
+terraform plan \
+  -target='module.vm["<host>"]' \
+  -target='proxmox_virtual_environment_file.cloud_init["<host>"]' \
+  -target='tls_private_key.host_ed25519["<host>"]'  # expect zero diff
 ```
 
 `terraform refresh` reads PVE current state into tfstate without modifying anything. After it runs, both state and module declare the new path.

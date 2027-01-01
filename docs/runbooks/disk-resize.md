@@ -27,7 +27,14 @@ terraform plan        # confirm the only change is the disk size you intended
 terraform apply
 ```
 
-For a production resize, narrow the apply to the affected VM with `terraform apply -target='module.vm["<host>"]'`.
+For a production resize, narrow the apply to the affected VM:
+
+```sh
+terraform apply \
+  -target='module.vm["<host>"]' \
+  -target='proxmox_virtual_environment_file.cloud_init["<host>"]' \
+  -target='tls_private_key.host_ed25519["<host>"]'
+```
 
 PVE resizes the underlying logical volume online — no VM reboot.
 

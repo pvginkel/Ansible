@@ -96,12 +96,17 @@ The target's entry in DnsmasqDeploy's `static-hosts-config` (`chart/templates/st
 
 ```sh
 cd terraform/prd
-terraform apply -target='module.vm["<target>"]'
+terraform apply \
+  -target='module.vm["<target>"]' \
+  -target='proxmox_virtual_environment_file.cloud_init["<target>"]' \
+  -target='tls_private_key.host_ed25519["<target>"]'
 ```
+
+It takes all three targets: the module's alone also replaces each other VM's cloud-init snippet that has a change waiting (`terraform/prd/README.md`).
 
 The VM was destroyed in step 2, so TF's refresh sees it gone and recreates it under the same pinned VMID from the current cloud image — no `-replace` needed (same shape `srvk8s1`/`srvk8sdev` use). A fresh-from-image create reads `disk[0].file_id` directly, so a promoted image channel is picked up here automatically — the `ignore_changes` on `disk[0].file_id` only suppresses diffs on *existing* VMs (see `managed-vm/main.tf`). The cloud-init snippet wasn't destroyed and is reused as-is; cloud-init still runs on first boot because the VM is new.
 
-Shared resources (`tls_private_key.host_ed25519`, `local_file.known_hosts_prd`, `proxmox_download_file.ubuntu_cloud_image`) already exist and are reused; if you somehow have a fresh state without them, add `-target=tls_private_key.host_ed25519 -target=local_file.known_hosts_prd -target=proxmox_download_file.ubuntu_cloud_image`. `tls_private_key` runs for all from-scratch VMs at once — the `local_file` aggregates host keys from all of them; targeting only one leaves the file content unknown at plan time and TF errors.
+The VM's host key (`tls_private_key.host_ed25519`) and the cloud image (`proxmox_download_file.ubuntu_cloud_image`) already exist and are reused.
 
 TF blocks until the new VM's qemu-guest-agent reports its IP back to PVE — typically 1–3 minutes including cloud-init.
 
@@ -173,7 +178,10 @@ This frees the NVMe (qemu releases the device on destroy; the ZFS pool's on-disk
 
 ```sh
 cd terraform/prd
-terraform apply -target='module.vm["srvk8s1"]'
+terraform apply \
+  -target='module.vm["srvk8s1"]' \
+  -target='proxmox_virtual_environment_file.cloud_init["srvk8s1"]' \
+  -target='tls_private_key.host_ed25519["srvk8s1"]'
 ```
 
 The shared from-scratch resources already exist from the worker rebuilds. TF creates the VM and attaches `/dev/disk/by-id/nvme-Samsung_SSD_980_500GB_S64DNX0RC21332X` at scsi2 in the same apply (the plan 01 payoff).
@@ -219,7 +227,10 @@ ssh root@pve 'qm shutdown 919 ; sleep 5 ; qm destroy 919'
 
 # 2. terraform apply (creates the homelab_dns_reservation + VM):
 cd terraform/prd
-terraform apply -target='module.vm["srvk8sdev"]'
+terraform apply \
+  -target='module.vm["srvk8sdev"]' \
+  -target='proxmox_virtual_environment_file.cloud_init["srvk8sdev"]' \
+  -target='tls_private_key.host_ed25519["srvk8sdev"]'
 
 # 3. Apply roles:
 cd ../../ansible
@@ -246,7 +257,7 @@ The role-wide cordon-safety pass is queued as a slice; only bites on partial-rer
 There's no "uncordon to roll back" — by the time `terraform apply` runs the old VM is already destroyed. Recovery is forward. The last safe abort point is *before* step 2: while the node is evicted and has `microk8s leave`'d but the VM still exists, you can `qm start <vmid>` + `microk8s reset` + `microk8s join` it back as a fresh member.
 
 - **TF errors at create:** fix the TF error, retry the targeted apply. The old VM is gone — fix forward only. If the failed create left a VM on Proxmox, Terraform holds it tainted and refuses the replace (`Error: Instance cannot be destroyed`): `qm destroy <new-vmid>` before retrying.
-- **Cloud-init never finishes (TF times out waiting for IP):** `qm console <new-vmid>` on PVE to inspect; usually the snippet's `qemu-guest-agent` install failed. Fix the snippet, then destroy and recreate exactly as in steps 2 → 4 (`qm destroy <new-vmid>`, then `terraform apply -target='module.vm["<target>"]'`).
+- **Cloud-init never finishes (TF times out waiting for IP):** `qm console <new-vmid>` on PVE to inspect; usually the snippet's `qemu-guest-agent` install failed. Fix the snippet, then destroy and recreate exactly as in steps 2 → 4 (`qm destroy <new-vmid>`, then step 4's `terraform apply`).
 - **`rebuild-k8s.yml` fails on cluster-join:** the new VM exists but isn't in the cluster. `microk8s status` on the rebuild target tells you what's happening. Common cause: stale `/var/snap/microk8s/common/var/lib/dqlite` from a half-completed prior attempt. `microk8s reset` on the new node, re-run the playbook.
 - **`zpool import zpool2` fails on `srvk8s1`:** the role passes `-f` because rebuilds always cross hostids (the new VM has a different ZFS hostid than the destroyed one). The multi-mount risk that `-f` overrides cannot apply because the source VM is destroyed before the NVMe is reattached. If a future rebuild surfaces a different import failure, fix forward — `microk8s reset` on the new node and re-run the playbook is the reset hammer.
 
