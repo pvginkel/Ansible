@@ -42,9 +42,9 @@ repos:
   # ANS-436).
   #
   # PilotApp stays out: its pod-start setup wants a postgres this environment
-  # does not run. PilotDeploy has no setup verb, so it starts clean, but its
-  # test verb overlays ../PilotApp's architecture model and needs a PilotApp
-  # clone beside it to go green; track_build.py does not run it.
+  # does not run. PilotDeploy does without it: it has no setup verb, and its test
+  # verb overlays PilotApp's architecture model from PilotApp's main on GitHub
+  # where no PilotApp clone stands beside it.
   - url: https://github.com/pvginkel/PipelinesDeploy
   - url: https://github.com/pvginkel/DevGuidesDeploy
   - url: https://github.com/pvginkel/PilotDeploy

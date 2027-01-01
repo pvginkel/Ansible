@@ -106,8 +106,9 @@ work rolls through, so `track_build.py` follows their Argo CD roll: `DevGuidesDe
 build, which a JenkinsPipelineUtils push starts too) and `PilotDeploy` (a PilotApp promotion, which
 Pilot places here). `PipelinesDeploy`, pipelines.home's deploy repo, is declared as well, though no
 build has pinned into it since JenkinsPipelineUtils' own job went. `PilotApp` is
-not declared, its setup wanting a postgres this environment does not run, so `PilotDeploy`'s test verb, which overlays `../PilotApp`'s architecture
-model, needs a `/work/PilotApp` clone first. The set is
+not declared, its setup wanting a postgres this environment does not run. `PilotDeploy`'s test verb
+does without a clone of it: it overlays the architecture model of PilotApp's `main` on GitHub, or
+that of a `/work/PilotApp` clone where there is one. The set is
 declared in `.kubecoder/config.yaml`; adding an ordinary entry needs no restart — clone it to the
 path the entry resolves to, run `kc project setup` in it, and add it to `Ansible.code-workspace` in
 the same commit (a `shared: true` entry is mounted, so it takes `kc env restart` and is never
