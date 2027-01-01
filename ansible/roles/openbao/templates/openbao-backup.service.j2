@@ -6,6 +6,9 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
+# A oneshot has no time limit by default: a hung run would never end, and the timer
+# starts no later one while it does.
+TimeoutStartSec=10min
 User=openbao
 Group=openbao
 ExecStart=/usr/local/sbin/openbao-backup
