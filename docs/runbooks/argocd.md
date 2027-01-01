@@ -203,18 +203,17 @@ dev deployment's environments carry none of this.
    webhook (below). A registry entry reaches its Application only through
    `releases`' sync, so read `releases`' last operation and conditions too.
 
-Hook Jobs persist one per app, holding only the latest run
-(`backoffLimit: 0`, so a failed hook is exactly one pod), and are removed with
-the Application. A retry or the next sync replaces the Job under the same name,
-and the failed pod goes with it; events keep no log. Within one operation only
-every other retry runs the hook (argo-cd #14046, #20119; ANS-386). A retry
-that finds the previous attempt's failed Job deletes it and at once reports
-that Job's "backoff limit" again without creating a new one, and the retry
-after it, finding no Job, runs one. The registry's `retry.limit: 6`, kept even
-for this, gives four real runs (attempts 0, 2, 4 and 6, about 12 minutes of
-backoff between the first and the last) and ends on a real run, so a failed
-operation's last Job stays readable. The earlier attempts' logs are only in
-Elasticsearch.
+Hook Jobs persist one per app, holding only the latest run (`backoffLimit: 0`,
+so a failed hook is exactly one pod), and are removed with the Application. A
+retry or the next sync replaces the Job under the same name, and the failed pod
+goes with it; events keep no log. Within one operation only every other retry
+runs the hook (argo-cd #14046, #20119). A retry that finds the previous
+attempt's failed Job deletes it and at once reports that Job's "backoff limit"
+again without creating a new one, and the retry after it, finding no Job, runs
+one. The registry's `retry.limit: 6`, kept even for this, gives four real runs
+(attempts 0, 2, 4 and 6, about 12 minutes of backoff between the first and the
+last) and ends on a real run, so a failed operation's last Job stays readable.
+The earlier attempts' logs are only in Elasticsearch.
 
 ### A replaced hook's log: Kibana or the API
 
@@ -849,12 +848,13 @@ and the guard does not refuse that. `prd`'s pushes then reach Argo only through
 the 30-minute refresh (D6). To give the surviving stage the hook, set
 `manage_webhook = true` in its tfvars after the destroy, in a commit on `main`.
 A stage that tracks another branch gets that commit through its promotion, as
-it gets every change (D35): KubeCoderDeploy's `prd` through
-`KubeCoder/Promote-PRD`, never by a commit to `prd` itself, which that job's
-fast-forward would then refuse. Once the commit is on the branch the stage
-tracks, refresh its Application by hand, since no hook delivers that push. Its
-sync's apply creates the hook. Not before the destroy: while the old
-hook exists, that create fails on GitHub's hook-already-exists.
+it gets every change but a secret's renewal by SecretRotator (D35):
+KubeCoderDeploy's `prd` through `KubeCoder/Promote-PRD`, never by a commit of
+your own to `prd`, which `main` would lack. That job then refuses every
+promotion, and SecretRotator every renewal there. Once the commit is on the
+branch the stage tracks, refresh its Application by hand, since no hook delivers
+that push. Its sync's apply creates the hook. Not before the destroy: while the
+old hook exists, that create fails on GitHub's hook-already-exists.
 
 ## Giving an app its own architecture producer
 

@@ -17,7 +17,7 @@ wanted, §2 step 8's first command resumes it.
 Design context: §"Backup" in [`../../../AnsibleSpecs/decisions.md`](../../../AnsibleSpecs/decisions.md).
 The backup is KubeCoderDeploy's `chart/files/claude-home-backup/backup.py`, run nightly by the
 `claude-home-backup` CronJob in `kubecoder-prd` and enabled only in `config/prd/values.yaml`
-(`claudeHomeBackup.enabled`). KubeCoderDeploy reaches prd only through KubeCoder's promotion.
+(`claudeHomeBackup.enabled`). A change to either reaches prd only through KubeCoder's promotion.
 
 ## Conventions
 
@@ -67,7 +67,7 @@ entries and 10 GB, which compress to about 1.7 GB.
 | Drive login | The Google account that owns `Homelab Backups` | every section |
 | Drive OAuth client `rclone-backup`: client ID and secret | Roboform, entry "Rclone backup Google Drive client"; storage-prd's `rclone.conf` holds the same pair | every section |
 | claude.ai login | Inside the copy, `.claude/.credentials.json` | §2, What can go wrong |
-| `claude-home` upload token | Secret `claude-home-backup-upload` in `kubecoder-prd`, key `token`, written by KubeCoderDeploy's `terraform/backup.tf` | What can go wrong |
+| `claude-home` upload token | Secret `claude-home-backup-upload` in `kubecoder-prd`, key `token`, written by KubeCoderDeploy's `terraform/backup.tf`. SecretRotator renews it every 14 days, once its kind `terraform` runs and [a promotion has brought the token's keeper to prd](secret-rotator-kinds.md#claude-homes-keeper-file) | What can go wrong |
 
 ## 1 — Fetch and decrypt a backup
 
@@ -306,7 +306,11 @@ The absolute links point at `/home/ubuntu/.claude/…` on the restore host. Read
   `kubectl --context prd -n kubecoder-prd get jobs`, then read its log with
   `kubectl --context prd -n kubecoder-prd logs job/<name>`:
   - `HTTP 401 from http://backup-server…` — `backup-server` refused the upload token: the
-    `claude-home` credential is revoked, or the Secret holds another one.
+    `claude-home` credential is revoked, or the Secret holds another one. A renewal by
+    SecretRotator replaces both in one run of `kubecoder-prd`'s hook. One that stopped half-way can
+    leave the scope with no token: the hook's log then reads `credential "claude-home" was deleted
+    but not re-created`. An older run's log is found as in
+    [`argocd.md`](argocd.md#a-replaced-hooks-log-kibana-or-the-api).
   - `HTTP 413 from http://backup-server…` — the compressed archive outgrew `backup-server`'s 10 GiB
     upload cap.
   - `HTTP 500 from http://backup-server…` — `backup-server` could not encrypt or store it; read the

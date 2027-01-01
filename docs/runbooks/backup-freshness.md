@@ -211,7 +211,9 @@ notification, `BackupOverdue ×<n>` when there are several.
      [`openbao.md`](openbao.md) §5. SecretRotator stores none: it asks `backup-server` for
      `srviac-secrets`'s at each upload. `postgres-pas`'s is the `postgres-backup-upload` Secret,
      `youtrack`'s the `youtrack-backup-upload` Secret, and `claude-home`'s the
-     `claude-home-backup-upload` Secret in `kubecoder-prd`; each release's Terraform writes its own.
+     `claude-home-backup-upload` Secret in `kubecoder-prd`; each release's Terraform writes its own,
+     and a renewal of SecretRotator's makes it anew
+     ([`secret-rotator-kinds.md` § `terraform`](secret-rotator-kinds.md#terraform)).
    - `400` — `backup-server` rejected the `filename` or the `valid_for`.
    - `413` — the body is over `backup-server`'s size limit.
    - `500` — `backup-server` could not encrypt or store it. Its log says why, on an
