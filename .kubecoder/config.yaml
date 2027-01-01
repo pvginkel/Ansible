@@ -100,10 +100,11 @@ secretFiles:
 # backup_server_*.
 #
 # Applying from here additionally needs the ssh-agent that providers.tf's
-# `ssh { agent = true }` requires for snippet uploads: `. ~/.ssh/agent-env`
-# before terraform, with id_ed25519_pve loaded. The upload also needs the
-# homelab host CA in ~/.ssh/known_hosts, which scripts/kubecoder-keys.sh
-# installs.
+# `ssh { agent = true }` requires for snippet uploads, with id_ed25519_pve
+# loaded. None runs here, so start one for the apply alone:
+#   cexec iac ssh-agent sh -c 'ssh-add -q ~/.ssh/id_ed25519_pve && terraform apply'
+# The upload also needs the homelab host CA in ~/.ssh/known_hosts, which
+# scripts/kubecoder-keys.sh installs.
 env:
   # Ansible resolves the vault passphrase from this path: the file secretFiles:
   # above has KubeCoder write.
