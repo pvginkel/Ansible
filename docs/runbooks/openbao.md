@@ -40,7 +40,8 @@ The IaC-agent escape hatch is [`iac-cold-boot.md`](iac-cold-boot.md).
   `roles/openbao/files/static.key`; its id is
   `openbao_seal_current_key_id` in
   `inventories/prd/group_vars/openbao.yml`.
-- **Root token**: retired. Mint a fresh one from the
+- **Root token**: retired on 2027-01-01, at 18:14 UTC; no token has the
+  policy `root` since. Mint a fresh one from the
   Shamir recovery keys with `bao operator generate-root` when an
   admin path outside the `openbao-admin` AppRole is needed. A node
   refuses that command until its config allows it: §3 step 5 has the
@@ -355,6 +356,19 @@ and the latest backup's Raft snapshot is restored into it.
    ```bash
    bao token revoke -self
    unset BAO_TOKEN && . scripts/bao-login.sh
+   ```
+
+   **A backup from before 2027-01-01, 18:14 UTC, brings the cluster's
+   first root token back,** the one of 2026-05-21 08:55:09 UTC, which
+   never expires. End it again by its accessor, which needs no root
+   token. The first command names every token with the policy `root`,
+   and must print nothing once the second has run:
+
+   ```bash
+   bao list -format=json auth/token/accessors | jq -r '.[]' | while read -r a; do
+       bao write -format=json auth/token/lookup-accessor accessor="$a" </dev/null \
+         | jq -r '.data | select(.policies | index("root")) | "\(.accessor) \(.path) \(.creation_time | todate)"'; done
+   bao write auth/token/revoke-accessor accessor=<accessor>
    ```
 
    Steps 6 to 8 use `drop` under this admin session.
@@ -844,12 +858,14 @@ aborted. So when a Deployment, StatefulSet or DaemonSet is renamed or
 removed, change each `activate` that names it, in the catalog and the
 seed, then run the apply.
 
-Until the go-live's apply
-([`secret-rotator-go-live.md`](secret-rotator-go-live.md) §6), the
-live leaves still carry the layout
+The go-live's apply on 2027-01-01
+([`secret-rotator-go-live.md`](secret-rotator-go-live.md) §6) put this
+layout in place of the one
 [`openbao-hygiene-cutover.md`](openbao-hygiene-cutover.md) wrote on
 2026-10-04 (`rotation_mechanism`, `rotation_interval`,
-`rotation_activate`, `key_<key>`, …), which that apply removes.
+`rotation_activate`, `key_<key>`, …). A store restored from an older
+backup has the old one again: run the apply once more, and the stamps
+of that section.
 
 A key's `expires_at` is the date its current credential stops
 working; the key falls due 7 days before it. Rotations write it:
@@ -917,12 +933,6 @@ A leaf written to the store also needs:
    `main` reaches srviac once its build, green at its lint and
    tests, has rebuilt the `iac` image;
 3. `secret-rotator annotate --apply` on srviac, once the leaf exists.
-   Until the go-live has put the rotator's AppRole in srviac's
-   `secrets.yaml` ([`secret-rotator-go-live.md`](secret-rotator-go-live.md)
-   §3), every `secret-rotator` command there stops at
-   `SECRET_ROTATOR_ROLE_ID and SECRET_ROTATOR_SECRET_ID are not set`;
-   the go-live's own apply (§6) then writes the new leaf's entries
-   with every other seed leaf's.
 
 **A key added to an existing leaf** needs the same, but for the leaf
 itself: its kind in the leaf's catalog row, an entry of its own in
