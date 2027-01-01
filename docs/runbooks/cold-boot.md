@@ -170,9 +170,10 @@ If the pod or the usual workstation is gone too, where the ansible private key i
 whether SecretRotator's `ssh-key` kind is in its nightly run's `kinds_enabled`. Until it is, it is
 in RoboForm under "Homelab SSH key > Private key for the ansible user"; save it as
 `~/.ssh/id_ed25519_ansible` (`chmod 600`). Once it is, RoboForm holds none: the key is in OpenBao,
-`kv/iac/ansible-ssh-key#private`, and in srviac's own copy,
-`/var/lib/iac/ansible-ssh-key/id_ed25519_ansible` (root's). Without either, log in as `pvginkel`
-with your own key, the same way, and `sudo` with its password. PVE hosts take `root` with
+`kv/iac/ansible-ssh-key#private`, in srviac's own copy,
+`/var/lib/iac/ansible-ssh-key/id_ed25519_ansible` (root's), and in the newest backup of srviac's
+`secrets.yaml` on Google Drive ([`iac-cold-boot.md`](iac-cold-boot.md) step 1). Without any, log in as
+`pvginkel` with your own key, the same way, and `sudo` with its password. PVE hosts take `root` with
 `id_ed25519_pve`.
 
 The UDM is not estate-managed and has no homelab host certificate, so this recipe does not

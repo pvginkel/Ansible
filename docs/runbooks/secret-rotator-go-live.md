@@ -126,6 +126,12 @@ the session.
 
 - **Done** is the line `Done: <keys> of <leaf> rotated.` The exit code doesn't tell: it is 0 for a
   plan rolled back, cancelled or left in flight too.
+- **Its backup** comes after that, and `ENDED` after the backup. It is two lines, `backup: the OpenBao
+  snapshot is uploaded by <node> (…)` and `backup: the rendered secrets.yaml is uploaded as
+  srviac-secrets/<time>_secrets.yaml.age`. One that reads `is not uploaded: <why>` has failed, which
+  Telegram says too and the exit code doesn't. The plan's rotation stands. Mend the cause: the next run
+  takes the backup, and until then the newest one misses this rotation. A plan that wasn't started takes
+  no backup.
 - **A plan that restarts KubeCoder's controller** may restart the environment the agent works in.
   Queue a resume nudge first (`queue_resume_nudge`), and call `rwait` again after the resume.
 - **While a plan waits for an answer it holds the rotator's lock.** A nightly run that starts then,
@@ -704,8 +710,17 @@ From here the seed may change again.
 
 ## 7 — `IaC/Scheduled Secret Rotation`
 
-Last, once the sections before it are done: the job's first build runs the rotator. The job is created
-through the Jenkins API by the pipeline guide's recipe
+Last, once the sections before it are done: the job's first build runs the rotator, and every run ends
+with a backup. So backup-server has to have the two scopes it goes to, `openbao` and `srviac-secrets`:
+
+```sh
+cd /work/Ansible/terraform/prd && cexec iac terraform init -input=false >/dev/null && cexec iac terraform state list | grep backup_credential
+```
+
+**Reading:** `homelab_backup_credential.openbao` and `homelab_backup_credential.srviac_secrets`. Without
+the second, `terraform/prd` has to be applied first.
+
+The job is created through the Jenkins API by the pipeline guide's recipe
 ([`new-repo.md`](../../../JenkinsPipelineUtils/docs/pages/guide/new-repo.md)). It is started on a
 schedule, so its `config.xml` carries no push trigger (`<properties/>`):
 
@@ -768,6 +783,50 @@ jcurl "/job/IaC/job/Scheduled%20Secret%20Rotation/config.xml" | grep -A1 TimerTr
 - An open `ANS` card tagged `Rotator Standing Card` exists, marked as a dry run. The console has no
   `error: a Telegram message was not sent`, so Homelab Alerts has the rotator's digest, marked as a dry
   run too.
+- `backup: the OpenBao snapshot is uploaded by <node> (snapshot <n> bytes, bundle <n> bytes)` and
+  `backup: the rendered secrets.yaml is uploaded as srviac-secrets/<time>_secrets.yaml.age`. `backup: …
+  is not uploaded: <why>` is a part that failed: mend it, and start the job again. What the reasons mean
+  is in [`backup-freshness.md`](backup-freshness.md#1--backupoverdue-fires), § 1.
+
+**The two backups.** Both files on Drive, and the watch on them, a few minutes after the run:
+
+```sh
+cd /work/Ansible && . scripts/rotator-agent.sh
+for s in openbao srviac-secrets; do k -n storage-prd exec deploy/backup-server -- rclone lsl "gdrive-pieter:Homelab Backups/$s/" --include '*.age' | sort -k2,3 | tail -n 2; done
+curl -s http://prometheus.home/api/v1/query --data-urlencode 'query=(backup_server_stream_valid_until_timestamp_seconds{scope=~"openbao|srviac-secrets"} - time()) / 3600' | jq -r '.data.result[] | "\(.metric.scope)/\(.metric.filename) \(.value[1][:4]) h left"'
+```
+
+**Reading.**
+
+- The last line of each folder is the file that the console names, `<time>_openbao-backup.tgz.age` and
+  `<time>_secrets.yaml.age`, from the minutes of the run. `srviac-secrets` has this one alone.
+- Both streams have nearly 52 hours left. From now on two nights without a backup raise `BackupOverdue`.
+
+**`iac` starts from such a file.** The rotator renders it once more with its own login, in the memory of
+one container on srviac, and uploads nothing. `iac-impl` then starts on it there. `env -i` hands it none
+of the values the container has already:
+
+```sh
+cd /work/Ansible && . scripts/rotator-agent.sh
+iacsh <<'EOF'
+secret-rotator render; stat -c '%a %U %n' /dev/shm/secrets.yaml
+grep -c '^[^#]*!bao ' /dev/shm/secrets.yaml
+env -i PATH="$PATH" HOME="$HOME" SECRETS_FILE=/dev/shm/secrets.yaml WORK="$(mktemp -d)" \
+  iac-impl -v -c 'bash -c "compgen -e" | grep -c ^SECRET_ROTATOR_'
+echo "exit $?"
+EOF
+```
+
+**Reading.**
+
+- `600 root /dev/shm/secrets.yaml`, then `0`: no reference is left in it.
+- `iac-impl: ready`, and no line `resolving !bao references against OpenBao`. `another pid already
+  running` is the container's own state backend, which serves this start too.
+- `3`, the rotator's three entries, which only the file can have given, and `exit 0`.
+
+**The cold boot's page.** The first backup is there, so the passage for the time before it goes:
+delete the section `Before the rotator's first run` from [`iac-cold-boot.md`](iac-cold-boot.md), commit
+and push.
 
 **The alert.** `SecretRotatorStale` has a silence since before the go-live, because no nightly run had
 pushed yet. Left in place, it hides the one alert that says the nightly job stopped. A few minutes after
@@ -803,6 +862,9 @@ gapi /api/dashboards/uid/secret-rotation | jq -r '.dashboard.panels[] | .targets
 
 **Settles:**
 
+- slice 064's V15: the first run backed up both parts, from its minutes and named in its output,
+  `BackupOverdue` watches the new stream, and `iac-impl` starts from a file that the rotator rendered with
+  its own login;
 - slice 046's V02, the run's series in the Pushgateway, pushed from srviac; V11, the dashboard under its
   uid in its folder, its datasource variable on prd's Prometheus; and V01, the dashboard shows when each
   key last rotated, which is due and which failed;
@@ -812,7 +874,8 @@ gapi /api/dashboards/uid/secret-rotation | jq -r '.dashboard.panels[] | .targets
 ## The dry-run week
 
 The job runs every night at 05:30 UTC in dry run. Seven nights in a row that raised nothing unexplained
-come before the first live one. No alert fires in dry run but `SecretRotatorStale`.
+come before the first live one. No alert on the rotations fires in dry run but `SecretRotatorStale`. A dry
+run takes the backup too, so `BackupOverdue` does.
 
 **Each morning:** [§ Reading a night](#reading-a-night). In dry run each due plan prints its steps in place
 of `rotated`, and the digest reads `Would rotate`. A finding on the card is fixed in the seed or in the
@@ -940,7 +1003,7 @@ morning that a restart would cut off. Then [the switch commit](#a-switch-commit)
 cd /work/Ansible && . scripts/rotator-agent.sh
 jcurl "/job/IaC/job/Scheduled%20Secret%20Rotation/lastBuild/api/json?tree=number,result,timestamp" | jq -c '{number, result, at: (.timestamp / 1000 | todate)}'
 night > /tmp/night.txt; grep -m 2 '^secret-rotator run, ' /tmp/night.txt
-grep -E '^(── |due: |error: |the lock |card: |telegram: |metrics: |[0-9]+ (finding|plan)\(s\))' /tmp/night.txt
+grep -E '^(── |due: |error: |the lock |backup: |card: |telegram: |metrics: |[0-9]+ (finding|plan)\(s\))' /tmp/night.txt
 grep -E '^    (rotated|skipped|not started|not retried|cannot be built|error|✗|srvk8sdev)' /tmp/night.txt | sort | uniq -c
 k -n argocd-prd get applications -o json | jq -r '.items[] | select(.status.sync.status != "Synced" or .status.health.status != "Healthy") | "\(.metadata.name) \(.status.sync.status) \(.status.health.status)"'
 k -n prometheus-prd exec prometheus-prd-alertmanager-0 -c alertmanager -- amtool --alertmanager.url=http://localhost:9093 alert query 'alertname=~SecretRot.*'
@@ -957,6 +1020,8 @@ Then the standing card, by its tag, through the YouTrack tools: `project: ANS ta
   started: it has an operator step, so the leaf is manual-due`, and one past the cap `not started: past
   the cap of 10`. Both are as they should be.
 - No `✗`, `error:`, `cannot be built:`, `not retried:` or `the lock is held`.
+- Two `backup:` lines, `the OpenBao snapshot is uploaded by …` and `the rendered secrets.yaml is
+  uploaded as …`. `is not uploaded: <why>` is a part that failed.
 - `metrics: pushed state, audit, nightly`.
 - The card's sections hold nothing but findings and manual rotations that are known. No rotation alert
   fires, and no Application is out of sync or unhealthy that wasn't the day before.
@@ -999,6 +1064,12 @@ environment, and a restart of that environment by hand mends it. KubeCoder's
      same command continues the rollback.
    - `The nightly run found kv/rotator/lock held by …`: nothing ran. The holder is a plan left waiting by
      hand, or a build that died. Finish or break it with `secret-rotator run <leaf>` of the plan it names.
+   - `backup: <part> is not uploaded: <why>`, on the card under **Backup** and in Telegram as `The backup
+     failed, and the next run takes it again:`. What the night rotated stands, and the newest backup misses
+     it until the next run. Mend the cause before that
+     ([`backup-freshness.md`](backup-freshness.md#1--backupoverdue-fires)).
+   - No `backup:` line at all: the run was cut off before its backup, and no message says that it is
+     missing. The newest backup misses what the run rotated, in the same way.
 3. **The operator gets a notice** that says what failed, what stands now, and what is being done.
 4. **Go on after a clean night.** The kind that failed stays on when its cause is mended. Otherwise it comes
    out of `kinds_enabled` by a switch commit, and the next kind waits all the same.
@@ -1008,7 +1079,7 @@ What each kind's plans do when they fail is in its section.
 ### The stops
 
 **At once:** disable the job. `enable` in place of `disable` reverses it. A night that is already running
-goes on: let it end, since an abort leaves its lock held and its plan stopped.
+goes on: let it end, since an abort leaves its lock held and its plan stopped, and takes no backup.
 
 ```sh
 cd /work/Ansible && . scripts/rotator-agent.sh
@@ -1022,6 +1093,11 @@ jcurl "/job/IaC/job/Scheduled%20Secret%20Rotation/api/json?tree=buildable" | jq 
 anything, once its image is built. A paused night still pushes its run health, with
 `secret_rotator_paused` 1, so `SecretRotatorStale` stays quiet. A disabled job pushes nothing, and
 `SecretRotatorStale` fires once its last run is 48 h old.
+
+**Two nights without a run raise `BackupOverdue`,** critical, for `srviac-secrets`, 52 hours after its
+last file. That holds for a disabled job and for a paused one: neither takes a backup. The alert is
+right, since a cold boot would start from that old file, and it clears with the next backup. A plan run
+by hand takes one too. `openbao` stays quiet: its timer at 02:00 goes on.
 
 ### After the last kind
 

@@ -70,7 +70,7 @@ Where the private half comes from depends on whether SecretRotator's `ssh-key` k
 (umask 077; bao kv get -mount=kv -field=private iac/ansible-ssh-key > ~/.ssh/id_ed25519_ansible)
 ```
 
-With OpenBao down, srviac keeps its own copy ([`iac-cold-boot.md`](iac-cold-boot.md)), and a person's way in is the `pvginkel` account.
+With OpenBao down, take it from the newest backup of srviac's `secrets.yaml`, which needs the backups' age key from RoboForm: [`iac-cold-boot.md`](iac-cold-boot.md#the-registry-doesnt-answer) has the commands, for this key and for what else Terraform and Ansible take from OpenBao, and how to see that the key is the current one. Where it isn't, srviac's own copy is. A person's way in without the key is the `pvginkel` account.
 
 Restore it to `~/.ssh/id_ed25519_ansible` and tell SSH about it:
 

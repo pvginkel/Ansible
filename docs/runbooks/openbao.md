@@ -154,6 +154,8 @@ and the latest backup's Raft snapshot is restored into it.
    tar xzf openbao-backup.tgz        # yields raft.snap + *.json
    ```
 
+   Note its `<ts>`, the backup's time in UTC: step 8 asks for it.
+
 2. **Rebuild all three VMs.** Destroy each `srvvaultN` still on
    Proxmox (`vm_id` and `pve_node` under its key in
    `terraform/prd/vms.tf`), then apply; Terraform recreates the three:
@@ -202,7 +204,9 @@ and the latest backup's Raft snapshot is restored into it.
    Every AppRole is back with the secret_ids it held at the snapshot.
    A consumer outside OpenBao keeps the secret_id it was last given,
    so a consumer whose AppRole was rotated after the snapshot is
-   rejected. Steps 5 to 8 give each rejected consumer a fresh one:
+   rejected. Every SecretRotator run ends with a backup, so there may
+   be none (step 8). Steps 5 to 8 give each rejected consumer a fresh
+   one:
    `openbao-admin` first, because the playbook logs in with it; then
    `iac-agent` by the playbook, because srviac resolves the rotator's
    own credentials through it; then the rest with the rotator. The
@@ -294,7 +298,10 @@ and the latest backup's Raft snapshot is restored into it.
 
    Steps 6 to 8 use `drop` under this admin session.
 
-6. **The `iac-agent` AppRole.**
+6. **The `iac-agent` AppRole.** If srviac runs on a cold boot's file,
+   first put the one with the references back, by step 5 of
+   [`iac-cold-boot.md`](iac-cold-boot.md). On the cold boot's, `iac`
+   starts without a login to OpenBao, and this check shows nothing:
 
    ```bash
    ssh ansible@srviac 'sudo iac -c true'
@@ -354,18 +361,31 @@ and the latest backup's Raft snapshot is restored into it.
    shred -u tmp/openbao-backup-secret-id
    ```
 
-8. **The rotations made since the snapshot.** The restore undid in
-   OpenBao every rotation made after the snapshot, while the
-   consumers may hold the newer values.
+8. **The rotations that the backup misses.** Every SecretRotator run
+   ends with a backup (§5), so the newest one holds every rotation but
+   those of two kinds of run: one whose backup failed, and one that was
+   cut off before its backup. Nothing reports the second kind. So
+   neither is looked for in a report: take the time in the backup's
+   name (step 1), and see what ran after it. OpenBao has lost those
+   rotations, while the consumers may hold the newer values.
 
-   Once SecretRotator's `ssh-key` kind is enabled, the Ansible key
-   comes first, before any plan below and before the night's run.
-   Its plan cannot repair it: the rotator logs in as `ansible` with
-   the key the leaf holds, which the restore may have set back to
-   one the hosts no longer take. srviac's own copy of the key holds
-   the one they take, since nothing writes it from the leaf
-   ([`iac-cold-boot.md`](iac-cold-boot.md)). Write it back to the
-   leaf and its catalog copy instead, without showing it:
+   **The Ansible key comes first,** before any plan below and before
+   the night's run. Its plan cannot repair it: the rotator logs in as
+   `ansible` with the key the leaf holds. Compare that one with
+   srviac's own copy, which every rotation switches and nothing writes
+   from the leaf, so it is the key the hosts take:
+
+   ```bash
+   bao kv get -mount=kv -field=private iac/ansible-ssh-key | ssh-keygen -y -f /dev/stdin
+   ssh ansible@srviac 'sudo ssh-keygen -y -f /var/lib/iac/ansible-ssh-key/id_ed25519_ansible'
+   ```
+
+   The same key in both, the `AAAA…` field: leave it as it is. The same
+   holds where srviac has no copy and the leaf's is the key in
+   `ansible/roles/bootstrap/files/ansible.pub` on `main`. Two different
+   keys: the restore has set the leaf back to one the hosts no longer
+   take. Write srviac's copy to the leaf and its catalog copy, without
+   showing it:
 
    ```bash
    key=$(ssh ansible@srviac 'sudo cat /var/lib/iac/ansible-ssh-key/id_ed25519_ansible')
@@ -377,18 +397,56 @@ and the latest backup's Raft snapshot is restored into it.
    git show origin/main:ansible/roles/bootstrap/files/ansible.pub
    ```
 
-   The two public halves carry the same key, the `AAAA…` field. The
-   next `iac` start on srviac takes it, and each KubeCoder
-   environment at its next start, once ESO has synced the catalog.
+   The two public halves carry the same key now. The next `iac` start
+   on srviac takes it, and each KubeCoder environment at its next
+   start, once ESO has synced the catalog.
 
-   The nightly job's log lists the other rotations. In each
-   `IaC/Scheduled Secret Rotation` build since the snapshot's date,
-   a plan starts with a line
-   `── <kind> plan of <leaf> (<keys>) · …`, and a plan that ran ends
-   in `rotated`. Add the rotations made by hand since, with
-   `secret-rotator run <leaf>`, which no log lists: the vendor tokens
-   pasted since are among them, and the store holds their
-   predecessors. Run each again, on srviac, one after the other (§5):
+   **Then what ran after the backup,** from a KubeCoder environment.
+   `since` is the time in the backup's name:
+
+   ```bash
+   . scripts/rotator-agent.sh
+   since=<ts>
+   ```
+
+   ```bash
+   at=$(jq -rn --arg t "$since" '$t | strptime("%Y%m%dT%H%M%SZ") | mktime')
+   jcurl '/job/IaC/job/Scheduled%20Secret%20Rotation/api/json?tree=builds[number,result,timestamp,duration,building]' \
+     | jq -r --argjson at "$at" '.builds | reverse[]
+         | select(.building or (.timestamp + .duration) / 1000 > $at) | "\(.number) \(.result)"' \
+     | while read -r n result; do echo "build $n: $result"
+         night "$n" </dev/null | grep -E '^(── |backup: |    rotated)'; done
+   on_srviac "sudo journalctl _COMM=sudo --since @$((at - 1209600)) -o json --output-fields=MESSAGE,_PID" </dev/null \
+     | jq -rs --argjson at "$at" 'def time: .__REALTIME_TIMESTAMP | tonumber / 1000000 | floor;
+         map(select(.MESSAGE | type == "string")) | group_by([._BOOT_ID, ._PID])[]
+         | (map(.MESSAGE | capture("(?<run>secret-rotator (run [\\w./-]+|ui))").run)[0] // empty) as $run
+         | (map(select(.MESSAGE | endswith("session closed for user root")) | time)[0]) as $end
+         | select($end == null or $end > $at)
+         | "by hand: \($run), from \(.[0] | time | todate) to \(if $end then $end | todate else "no end" end)"'
+   ```
+
+   Elsewhere, read the same in Jenkins and in srviac's journal.
+
+   - **The nightly builds** that ended after the backup was made. One
+     with `backup: the OpenBao snapshot is uploaded by …` is the run
+     that made it, or a later one: all its rotations are in a backup.
+     Any other one, with `backup: the OpenBao snapshot is not uploaded:
+     …` or without such a line, has lost its rotations. They are its
+     plans, each a line `── <kind> plan of <leaf> (<keys>) · …`, that
+     end in `rotated`, and one that the log breaks off in.
+   - **The plans run by hand** that ended after it. `to no end` is one
+     that was cut off, or still runs. `secret-rotator run <leaf>` names
+     its leaf. What a session
+     of the UI, `secret-rotator ui`, rotated is in no log: the operator
+     who worked in it knows, and Grafana's `Secret rotation` dashboard
+     has the day of each key's last rotation, until the next run
+     replaces it with what OpenBao holds now.
+
+   Nothing listed, or only the run that made the backup: no rotation is
+   lost, and this step is done. Else run each lost one again, on
+   srviac, one after the other (§5). For a vendor token that was pasted
+   since, that takes a new token, since the store holds the one before
+   it:
 
    ```bash
    ssh -t ansible@srviac secret-rotator-run <leaf>
@@ -454,6 +512,25 @@ tagged `Rotator Standing Card`, and to Telegram. Its switches (`dry_run`,
 SecretRotator's `src/secret_rotator/switches.yaml`. Disabling the job
 stops it at once. Bringing it up is
 [`secret-rotator-go-live.md`](secret-rotator-go-live.md).
+
+**Every run ends with a backup**, so that a restore loses no rotation.
+It has two parts, and neither waits on the other's success:
+
+- the OpenBao snapshot: the run starts `openbao-backup.service` on the
+  nodes until one has uploaded. The timer at 02:00 stays beside it;
+- srviac's `/etc/iac/secrets.yaml` with each reference's value in its
+  place, uploaded to backup-server's scope `srviac-secrets`. srviac
+  starts from it while OpenBao is down
+  ([`iac-cold-boot.md`](iac-cold-boot.md)).
+
+That holds for every nightly run, a dry run and one that found the lock
+held among them, for `run <leaf>` once it has tried a plan, and in the
+UI for each plan that has ended. Only a run that `paused` stopped takes
+none. Each part is a line of the output, `backup: <part> is uploaded …`
+or `backup: <part> is not uploaded: <why>`. A failed one is told in
+Telegram too, and a nightly run's is on the standing card. It rolls
+nothing back and changes no exit status, and the next run takes both
+parts again. backup-server keeps the newest 100 of each.
 
 The nightly run skips a due plan whose rollout targets are not Ready
 with their Argo Application Healthy, or whose Argo Application to sync
@@ -590,9 +667,13 @@ run announces it as it does a `manual` key. Its box in
 `secret-rotator ui` shows the notes and **Done**, which stamps the key
 and writes no value: [`external-key-due.md`](external-key-due.md).
 
-- **Backup upload token** — `terraform taint
-  homelab_backup_credential.openbao`, then re-apply Terraform and
-  `site-openbao.yml`. The role rewrites `/etc/openbao/backup-token`.
+- **Backup upload tokens** — the one of the scope `openbao`:
+  `terraform taint homelab_backup_credential.openbao`, then re-apply
+  Terraform and `site-openbao.yml`. The role rewrites
+  `/etc/openbao/backup-token`. The one of `srviac-secrets`: `terraform
+  taint homelab_backup_credential.srviac_secrets`, then re-apply
+  Terraform. There is nothing to deliver: the rotator asks
+  backup-server for the token at each upload.
 - **AppRole secret-ids** — the rotator's `approle` kind rotates the
   seven AppRoles, from `iac/rotator-approle` for its own and from the
   marker leaves `rotator/approle/<role>` for the rest. It mints a
@@ -864,13 +945,11 @@ is on fire. An expired listener cert is renewed per
 runs. With OpenBao unreachable the container exits non-zero and
 the iac CLI prints the failed path / property.
 
-Escape hatch: edit `/etc/iac/secrets.yaml` on srviac and replace
-the failing `!bao` ref with a literal value from Roboform. The
-file format accepts a literal where a `!bao` tag was expected, so
-the swap is a one-line edit. Restart the iac container, run the
-flow, swap back when OpenBao is up.
-
-Full sequence is in [`iac-cold-boot.md`](iac-cold-boot.md).
+Escape hatch: [`iac-cold-boot.md`](iac-cold-boot.md). Every
+SecretRotator run uploads that file with each reference's value in
+its place. The newest one, decrypted, takes the place of srviac's
+until OpenBao is back. It needs the age key from Roboform, and a
+registry that answers.
 
 ### Jenkins (HashiCorp Vault plugin)
 
@@ -945,8 +1024,9 @@ Timings from the recovery drills:
   secret_id since it was staged, delete the file: the nodes keep the
   one they hold. Otherwise mint one for `backup` alone, as §3 step 7
   does.
-- **A nightly backup failed** — once two nights in a row have not
-  landed a backup, `BackupOverdue` fires for the `openbao` scope;
+- **A backup failed** — once none has landed for 52 h, neither the
+  02:00 timer's nor a SecretRotator run's, `BackupOverdue` fires for
+  the `openbao` scope;
   [`backup-freshness.md`](backup-freshness.md) §1 is its triage.
   `journalctl -u openbao-backup` on the node that was leader names
   the call that broke, with its HTTP status and OpenBao's error text.

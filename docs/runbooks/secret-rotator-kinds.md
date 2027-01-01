@@ -209,12 +209,15 @@ and `OK`. `NOT FINISHED` or `REFUSED` says what is wrong with it. Then:
 #### srviac's copy of the key
 
 srviac keeps the current key outside OpenBao, in
-`/var/lib/iac/ansible-ssh-key/id_ed25519_ansible`, root's, mode `0600`.
-[`iac-cold-boot.md`](iac-cold-boot.md) takes it from there while OpenBao is down. The role
-`iac_agent` makes the directory, and `/usr/local/bin/iac` mounts it read-write into every `iac`
-container. The same converge installs `check-terraform-drift.sh`, with which `IaC/Scheduled Drift`
-passes the cloud-init snippets that each rotation re-renders. The converge is done, and the Jenkins
-agent runs the new shim:
+`/var/lib/iac/ansible-ssh-key/id_ed25519_ansible`, root's, mode `0600`. While OpenBao is down, `iac`
+starts from the newest backup of srviac's `secrets.yaml`, which has the key too.
+[`iac-cold-boot.md`](iac-cold-boot.md) compares the two, and takes srviac's copy where they differ:
+the key was then rotated after that backup.
+
+The role `iac_agent` makes the directory, and `/usr/local/bin/iac` mounts it read-write into every
+`iac` container. The same converge installs `check-terraform-drift.sh`, with which `IaC/Scheduled
+Drift` passes the cloud-init snippets that each rotation re-renders. The converge is done, and the
+Jenkins agent runs the new shim:
 
 ```sh
 cd /work/Ansible && . scripts/rotator-agent.sh
@@ -447,8 +450,9 @@ Then commit `ssh-key` into `kinds_enabled`, alone.
 
 **The operator's:** once the commit is in, they delete the `ansible` user's private key from
 RoboForm's entry "Homelab SSH key", and report that it is gone. From then on the key is in OpenBao,
-in its catalog copy and in srviac's copy, and the runbooks take it from there: `iac-cold-boot.md`
-from srviac's copy while OpenBao is down, and
+in its catalog copy, in srviac's copy and in each backup of srviac's `secrets.yaml`, and the runbooks
+take it from there: `iac-cold-boot.md` from the newest backup, or from srviac's copy where that is
+newer, while OpenBao is down, and
 [`operator-workstation.md`](operator-workstation.md#ansible-service-key--used-by-ansible-to-reach-managed-vms-as-ansible)
 on a workstation. A `~/.ssh/id_ed25519_ansible` from an old copy stops working at the first
 rotation.
@@ -882,14 +886,16 @@ srviac 'secret-rotator plan iac/rotator-approle' | grep 'plan of'
 - The rotator's own plan prints, so it logs in with the secret_id its leaf holds now.
 - `jenkins` is proved by the next build that reads a secret from OpenBao, any that ends green.
 
-`backup` is proved a day later, since the backup runs at 02:00, before the rotator:
+`backup` is proved by the backup that the night ends with: the leading node logs in to OpenBao with
+the new secret_id.
 
 ```sh
-for h in srvvault1 srvvault2 srvvault3; do ssh -o BatchMode=yes "ansible@$h" 'echo "$(hostname) $(systemctl show openbao-backup.service -p Result --value) $(systemctl show openbao-backup.service -p ExecMainExitTimestamp --value)"'; done
+cd /work/Ansible && . scripts/rotator-agent.sh
+night | grep '^backup: the OpenBao snapshot'
 ```
 
-**Reading:** `success` on each, with a time after the rotation. Another result:
-`journalctl -u openbao-backup` on that node ([`openbao.md`](openbao.md#what-can-go-wrong)).
+**Reading:** `backup: the OpenBao snapshot is uploaded by <node> (…)`. `is not uploaded: …` names what
+each node said: [`openbao.md`](openbao.md#what-can-go-wrong) has the fixes.
 
 ### What stays the operator's
 

@@ -61,12 +61,19 @@ Streams watched today:
 
 | Scope | Stream (`filename`) | Uploader | Runs | Validity | Kept |
 |---|---|---|---|---|---|
-| `openbao` | `openbao-backup.tgz` | `openbao-backup.timer` on each `srvvaultN`; only the Raft leader uploads | 02:00, plus up to 1 h random delay | 52 h | 14 |
+| `openbao` | `openbao-backup.tgz` | `openbao-backup.service` on each `srvvaultN`; only the Raft leader uploads | 02:00, plus up to 1 h random delay, from its timer, and at the end of every SecretRotator run | 52 h | 100, of both together |
+| `srviac-secrets` | `secrets.yaml` | SecretRotator, at the end of every run: `IaC/Scheduled Secret Rotation`, and a plan run by hand | 05:30 UTC, and by hand | 52 h | 100 |
 | `postgres-pas` | `<db>.dump`, one per database but `postgres` and `app` | `postgres-backup` CronJob in `postgres-pas-prd` | 01:00 | 52 h | 90 across all databases, about ten nights |
 | `youtrack` | `youtrack.tar.gz` | `youtrack-backup` CronJob in `youtrack-prd` | 01:30 | 52 h | 30 |
 | `claude-home` | `claude-home.tar.zst` | `claude-home-backup` CronJob in `kubecoder-prd` | 00:30 | 52 h | 3 |
 
-With 52 h, one missed night stays quiet and two in a row alert.
+With 52 h, one missed night stays quiet and two in a row alert. `openbao` has two uploaders, so it
+alerts only once both have failed for that long.
+
+`srviac-secrets` holds srviac's `/etc/iac/secrets.yaml` with each OpenBao reference's value in its
+place, for [`iac-cold-boot.md`](iac-cold-boot.md). Its folder is empty, and nothing watches it, until
+the first nightly run, in section 7 of
+[`secret-rotator-go-live.md`](secret-rotator-go-live.md#7--iacscheduled-secret-rotation).
 
 What Prometheus sees, what `backup-server` serves, and what is on Drive:
 
@@ -140,12 +147,29 @@ notification, `BackupOverdue ×<n>` when there are several.
      ssh srvvaultN sudo journalctl -u openbao-backup -n 20 --no-pager
      ```
 
-     A failed run names the call that broke; [`openbao.md`](openbao.md) "What can go wrong" has the
-     fixes. Once fixed, start the unit on every node; the followers exit at once:
+     The journal has the timer's runs and the ones SecretRotator started. A failed run names the call
+     that broke; [`openbao.md`](openbao.md) "What can go wrong" has the fixes. Once fixed, start the
+     unit on every node; the followers exit at once:
 
      ```bash
      for n in 1 2 3; do ssh srvvault$n sudo systemctl start openbao-backup.service; done
      ```
+
+   - **`srviac-secrets`** — the last builds of `IaC/Scheduled Secret Rotation`, in Jenkins. No build in
+     two nights: the job is disabled, or the IaC agent is offline or busy. Otherwise the log says what
+     became of it:
+
+     | The log | What to do |
+     |---|---|
+     | `paused: the switches stop the nightly run before it does anything` | It takes no backup either. The alert is right, and stays until a run without `paused` ([the stops](secret-rotator-go-live.md#the-stops)) |
+     | It breaks off without a `backup:` line | The run was cut off, by hand, by its 4 h limit or by a restart of srviac. The next run takes the backup |
+     | `… is not uploaded: /etc/iac/secrets.yaml has no !bao reference` | A cold boot's file is still in place on srviac: step 5 of [`iac-cold-boot.md`](iac-cold-boot.md) |
+     | `… is not uploaded: /etc/iac/secrets.yaml, line <n>: …` | The reference on that line doesn't resolve. `iac` doesn't start with it either |
+     | `… is not uploaded: GET /credentials/srviac-secrets on backup-server: …` | `HTTP 404`: the scope is gone, and an apply of `terraform/prd` makes it. `HTTP 401`: OpenBao's `eso/prd/storage/prd/backup-server` and the running `backup-server` have different management tokens |
+     | `… is not uploaded: POST /upload on backup-server: …` | Step 4 below |
+
+     Nothing takes this backup by itself: it comes with the next run. The nightly job started by hand
+     is one, and it also rotates what is due, as at 05:30.
 
    - **`postgres-pas`** — the newest Job's log:
 
@@ -186,7 +210,8 @@ notification, `BackupOverdue ×<n>` when there are several.
 
 4. **An upload `backup-server` answered with an error** — the uploader logs the status:
    - `401` — the upload token is wrong or revoked. OpenBao's is rotated per
-     [`openbao.md`](openbao.md) §5. `postgres-pas`'s is the `postgres-backup-upload` Secret,
+     [`openbao.md`](openbao.md) §5. SecretRotator stores none: it asks `backup-server` for
+     `srviac-secrets`'s at each upload. `postgres-pas`'s is the `postgres-backup-upload` Secret,
      `youtrack`'s the `youtrack-backup-upload` Secret, and `claude-home`'s the
      `claude-home-backup-upload` Secret in `kubecoder-prd`; each release's Terraform writes its own.
    - `400` — `backup-server` rejected the `filename` or the `valid_for`.
@@ -243,8 +268,9 @@ the 6 h passes a redeploy and three failed hourly reads.
      limit logs the first; one started after it logs the second.
 
 3. **Cleared** — at the first scrape that reports a successful full read. A restart reads at once.
-   Run it outside the nightly uploads, 00:30–03:00 (each one's start is in the table under "How
-   the watching works"): an upload fails while the pod restarts.
+   Run it outside the nightly uploads, 00:30–03:00 and SecretRotator's run from 05:30 UTC (each
+   one's start is in the table under "How the watching works"): an upload fails while the pod
+   restarts.
 
    ```bash
    kubectl --context prd -n storage-prd rollout restart deploy/backup-server
