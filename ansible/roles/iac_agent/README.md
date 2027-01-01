@@ -18,7 +18,7 @@ Applied to the `iac_agent` group (today: `srviac` only). See [`/work/AnsibleSpec
 
 ## Operator inputs
 
-- `/etc/iac/secrets.yaml` on the target host — populate by hand once per srviac lifetime, copying from the placed `secrets.example.yaml`. See [the phase doc](../../../AnsibleSpecs/phases/completed/iac-agent.md) for the file's shape and posture.
+- `/etc/iac/secrets.yaml` on the target host. For a srviac that had the file before, it comes back from its newest backup: [`iac-cold-boot.md`](../../../docs/runbooks/iac-cold-boot.md#srviac-is-lost-and-its-file-with-it). Where there never was one, populate it by hand, copying from the placed `secrets.example.yaml`. See [the phase doc](../../../AnsibleSpecs/phases/completed/iac-agent.md) for the file's shape and posture.
 
 ## Carve-out
 

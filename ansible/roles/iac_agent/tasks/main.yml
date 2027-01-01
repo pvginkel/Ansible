@@ -93,8 +93,11 @@
   ansible.builtin.fail:
     msg: |
       /etc/iac/secrets.yaml is missing on {{ inventory_hostname }}.
-      Copy /etc/iac/secrets.example.yaml to /etc/iac/secrets.yaml,
-      hand-edit the values, then re-run this role.
+      If this host had the file before, take it back from its newest backup:
+      docs/runbooks/iac-cold-boot.md, "srviac is lost, and its file with it".
+      If it never had one, copy /etc/iac/secrets.example.yaml to
+      /etc/iac/secrets.yaml and hand-edit the values.
+      Then re-run this role.
   when: not iac_agent_secrets_stat.stat.exists
 
 # Compared by content alone. The operator applies from a KubeCoder
