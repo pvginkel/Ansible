@@ -55,8 +55,11 @@ def certDriftArgs = '-e internal_tls_renewal_threshold_days=7'
 // Pulls the lines that name the drift out of a check's teed output:
 //   terraform  first each VM destroy Terraform refused (prevent_destroy)
 //              and each of check-protected-vms' verdicts, then each
-//              resource header of the plan ("<address> will be updated
-//              in-place"), or the Error: lines when the plan itself broke
+//              change check-terraform-drift ruled drift. Where it named
+//              none, as on a plan refused before it ran, each resource
+//              header of the plan ("<address> will be updated in-place")
+//              but the cloud-init snippets' replacements, which are not
+//              drift, or the Error: lines when the plan itself broke
 //   ansible    each task that came back changed, failed or unreachable,
 //              as "<host>: <role : task> (<what>)"
 //   otherwise  the stage's own DRIFT: lines
@@ -66,6 +69,7 @@ def certDriftArgs = '-e internal_tls_renewal_threshold_days=7'
 @NonCPS
 String driftSummary(String output, String tool) {
     def verdicts = new LinkedHashSet<String>()
+    def drift = new LinkedHashSet<String>()
     def items = new LinkedHashSet<String>()
     def errors = new LinkedHashSet<String>()
     String task = null
@@ -73,10 +77,14 @@ String driftSummary(String output, String tool) {
     for (String line : outputLines) {
         def m
         if (tool == 'terraform') {
-            if ((m = line =~ /^\s*# (\S+ (?:is tainted, so )?(?:will|must) be .+)$/)) {
+            if (line =~ /^\s*# proxmox_virtual_environment_file\.cloud_init\[.+ be replaced/) {
+                continue
+            } else if ((m = line =~ /^\s*# (\S+ (?:is tainted, so )?(?:will|must) be .+)$/)) {
                 items << m.group(1)
             } else if ((m = line =~ /^check-protected-vms: (.+?):?$/)) {
                 verdicts << m.group(1)
+            } else if ((m = line =~ /^check-terraform-drift: (plan changes .+)$/)) {
+                drift << m.group(1)
             } else if ((m = line =~ /^\W*Error: (.+)$/)) {
                 errors << m.group(1)
             }
@@ -111,7 +119,7 @@ String driftSummary(String output, String tool) {
         }
     }
     lines.addAll(verdicts)
-    lines.addAll(items ?: errors)
+    lines.addAll(drift ?: items ?: errors)
     if (lines.isEmpty()) {
         for (String line : outputLines) {
             if (line.trim()) {
