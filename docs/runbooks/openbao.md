@@ -213,13 +213,37 @@ and the latest backup's Raft snapshot is restored into it.
    `OpenBao backup pipeline not configured` when none is staged.
    Step 7 delivers it.
 
-4. **Restore the snapshot.** Copy `raft.snap` to `srvvault1`, then:
+   Until the next step is done, the empty cluster already answers on
+   `https://secrets`, where no login works.
+
+4. **Restore the snapshot.** It goes over the API, so `raft.snap`
+   stays where step 1 put it. Give it to the node that leads: this
+   prints `false` for that one. It is `srvvault1`, unless the
+   converge's restarts have moved the lead:
+
+   ```bash
+   for n in 1 2 3; do curl -s https://srvvault$n.home:8200/v1/sys/health | jq .standby; done
+   ```
 
    ```bash
    BAO_ADDR=https://srvvault1.home:8200 BAO_TOKEN=$root \
        bao operator raft snapshot restore raft.snap
    unset root
    ```
+
+   Then restart each of the two standbys, one after the other. Until
+   then it can't write its audit log, `failed to persist salt: cannot
+   write to readonly storage` in its journal, so it refuses what is
+   asked of it directly with `500` and `internal error`. Its health
+   shows nothing of that, and neither does `https://secrets`, which
+   goes to the leader:
+
+   ```bash
+   ssh srvvaultN sudo systemctl restart openbao; sleep 15
+   curl -s -o /dev/null -w '%{http_code}\n' https://srvvaultN.home:8200/v1/sys/generate-root/attempt
+   ```
+
+   `405` is right, and `500` means the restart is still owed.
 
    The restore replaces cluster state with the snapshot's. The fresh
    root token is overwritten in the process; from here authenticate
@@ -1070,11 +1094,30 @@ Timings from the recovery drills:
   A backup was made while the node was gone. The lead and the VIP
   stayed on `srvvault1`, and a probe of `https://secrets` every second
   had an answer each time.
-- **Whole-cluster loss** (drill of 2026-05-23) — converge of a
-  fresh empty cluster took 6m32s; snapshot restore plus end-to-end
-  verification (peers, kv read) finished ~5 min after that. Terraform
-  rebuild and snapshot fetch/decrypt durations weren't captured this
-  round; record them next drill.
+- **Whole-cluster loss** (drill of 2027-01-01, all three VMs
+  destroyed and the backup of 17:07:48 restored; times in UTC):
+
+  | | At | Took |
+  |---|---|---|
+  | All three stopped, each old disk kept | 17:14:09 | 21 s |
+  | Destroyed | 17:14:19 | 6 s |
+  | VMs up | 17:15:21 | 54 s of `terraform apply` |
+  | Empty cluster converged | 17:22:36 | 7m07s |
+  | Restored, and `https://secrets` has its data | 17:22:49 | under 1 s, and 6 s until a node led again |
+  | Backup login in place (step 7) | 17:27:29 | 3m52s, the second converge |
+  | Verified (step 9) | 17:31:58 | a Jenkins build that read its token was the last check |
+
+  OpenBao was down for 8m52s, from 17:13:57 to 17:22:49. The empty
+  cluster answered on `https://secrets` for the last 4m29s of it. The
+  store came back the same by version, 130 leaves and seven AppRoles,
+  and the logins of the admin and of srviac still worked. Running
+  apps kept their Secrets. Five Argo CD Applications were Degraded
+  meanwhile, since their Secrets couldn't refresh, and no alert came of
+  it. The disks were kept until the last check had passed; nobody had
+  to go back to them, so that way is untried
+  ([`secret-rotator-pre-go-live.md`](secret-rotator-pre-go-live.md#if-it-fails-half-way)).
+
+  The drill of 2026-05-23 had 6m32s for the converge.
 
 ## What can go wrong
 

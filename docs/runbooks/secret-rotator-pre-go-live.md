@@ -4,7 +4,7 @@ What is done before section 1 of [the go-live](secret-rotator-go-live.md). The s
 order, one at a time:
 
 1. [The restore drills](#1-the-restore-drills-of-openbao). From the go-live on, most rotated secrets
-   exist in OpenBao alone, so its restore is proven first. Drill A is done, drill B is not.
+   exist in OpenBao alone, so its restore is proven first. Done: both drills.
 2. [A token of its own for each secret that shares
    one](#2-a-token-of-its-own-for-each-secret-that-shares-one). Done: neither pair shares one.
 3. [The missing facts in the notes](#3-the-missing-facts-in-the-notes). Done. The notes are in
@@ -22,8 +22,8 @@ a helper sources them itself, because an agent's shell keeps nothing between two
 
 ## 1. The restore drills of OpenBao
 
-**Drill B waits on** the operator, who starts it ([B0](#drill-b-the-whole-cluster-restored)). The
-procedures are [`openbao.md`](openbao.md) §2 and §3. This section gives what a drill adds to them.
+**Both drills were done on 2027-01-01.** The procedures are [`openbao.md`](openbao.md) §2 and §3, and
+the times are in its [Drill log](openbao.md#drill-log). This section gives what a drill adds to them.
 
 Drill A, the loss of one node, went first. The other two nodes hold the data whatever happens to the
 third. It proved each part drill B needs: the VM from Terraform, the converge and the join. Its
@@ -154,20 +154,23 @@ VM up, converged and joined.
 
 ### Drill B: the whole cluster restored
 
-All three nodes are destroyed, and an empty cluster gets the newest backup. It was drilled once, on
-2026-05-23: the converge took 6m32s, the restore and its check about 5 min. That was before the
-store held the homelab's secrets and before §3 had its steps 5 to 8.
+**Done on 2027-01-01.** The restored store lacked nothing. What the drill showed to be otherwise is
+corrected in the steps below.
 
-- **What goes down:** OpenBao, from B5 until the restore in B7, for about 13 minutes:
+All three nodes are destroyed, and an empty cluster gets the newest backup.
 
-  | Part | Takes | From |
-  | --- | --- | --- |
-  | Stop, keep and destroy the three (B5) | about 1 min | drill A: 6 s to stop and destroy one |
-  | Plan and create the VMs (B6) | about 1 min | drill A: 50 s for one; Terraform makes the three at once |
-  | Converge the empty cluster (B6) | 6½ to 7½ min | 6m32s on 2026-05-23; drill A: 2m30s for each new node |
-  | Restore (B7) | at most 5 min | 2026-05-23, its checks included |
+- **What goes down:** OpenBao, from B5 until the restore in B7. That was 8m52s:
 
-  B7's second converge, about 4 minutes, and B8 come after it, with OpenBao up.
+  | Part | Took |
+  | --- | --- |
+  | Stop, keep and destroy the three (B5) | 31 s |
+  | Plan and create the VMs (B6) | 62 s |
+  | Converge the empty cluster (B6) | 7m07s |
+  | Restore (B7) | under 1 s, and 6 s until a node led again |
+
+  B7's second converge, 3m52s, and B8 come after it, with OpenBao up. From the operator's second
+  Done to the end of B9 it was 20 minutes. Between the converge and the restore the empty cluster
+  already answers on `https://secrets`, where no login works.
 - **What stops with it:** Jenkins builds that read a secret, every `iac` container on srviac and so
   every `IaC/*` job, and the refresh of the Kubernetes Secrets. The Secrets themselves stay, so
   running apps go on. `FilesystemSpaceBlind` can fire for the three nodes.
@@ -200,19 +203,30 @@ Nothing is stopped or made quiet before their Done on it. It says:
   that still run have ended and the backup is made. There they paste the age key. After that nothing
   is asked of them.
 - **How long it takes:** Jenkins builds nothing from this Done to the end. OpenBao is down only
-  after their second Done, for about 13 minutes. Ask them to count on 20, since the agent reads each
-  step's outcome before the next. From that Done to the end of the drill is about half an hour, by
-  estimate.
+  after their second Done, for about 9 minutes. Ask them to count on 20, since the agent reads each
+  step's outcome before the next. From that Done to the end of the drill is about 20 minutes.
 - **When:** this Done comes between 06:00 and 23:00.
 - **Until the drill has reported,** no session writes a secret to OpenBao.
 - **From their second Done until then,** nobody promotes KubeCoder and nobody restarts this
   environment, since that stops the agent while OpenBao is down.
 
-**B1. Quiet.** Jenkins starts no build from here on. Check that nothing else is running:
+**B1. Quiet.** Jenkins starts no build from here on. It goes quiet at a moment when nothing runs or
+waits: quiet mode pauses a running pipeline at its next step, and that build then never ends. This
+waits for such a moment, 9 minutes at most; after `still busy` run it again:
 
 ```sh
 cd /work/Ansible && . scripts/rotator-agent.sh
-jcurl /quietDown -X POST -o /dev/null
+busy() { jcurl '/computer/api/json?tree=computer[executors[currentExecutable[url]],oneOffExecutors[currentExecutable[url]]]' \
+    | jq '[.computer[] | (.executors[], .oneOffExecutors[]).currentExecutable | select(.)] | length'
+  jcurl '/queue/api/json?tree=items[id]' | jq '.items | length'; }
+end=$((SECONDS + 540)); until [ "$(busy | xargs)" = '0 0' ] || [ $SECONDS -gt $end ]; do sleep 4; done
+if [ "$(busy | xargs)" = '0 0' ]; then jcurl /quietDown -X POST -o /dev/null; else echo 'still busy'; fi
+```
+
+Then check that nothing else is running:
+
+```sh
+cd /work/Ansible && . scripts/rotator-agent.sh
 jcurl '/api/json?tree=quietingDown'; echo
 jcurl '/computer/api/json?tree=busyExecutors'; echo
 ssh ansible@srviac 'sudo docker ps --format "{{.Names}} {{.Image}}"'
@@ -222,7 +236,8 @@ k -n argocd-prd get applications.argoproj.io -o json \
 ```
 
 **Reading:** `"quietingDown":true` and `"busyExecutors":0`. On srviac `jenkins-agent` alone. No hook
-pod, no Application. Wait for what still runs.
+pod, no Application. Wait for a hook or an Application that still runs. A build that slipped in is
+paused and doesn't end by waiting: `jcurl /cancelQuietDown -X POST -o /dev/null`, and B1 again.
 
 **B2. The backup.** A fresh one, then the list of all that the store holds, by version:
 
@@ -325,6 +340,19 @@ cexec iac sh /work/scratch/drill/inventory </dev/null | diff /work/scratch/drill
 operator types the age key for the new bundle, by a new document as in B3. B2 removes the old
 snapshot, so the script asks for the key again, and B4 follows it.
 
+Then the room for the disks, and Terraform. Each old disk stays beside the new one of 24 GB, and a
+thin pool that is full stalls every VM on its node. Terraform is made ready while nothing is gone
+yet, since B6 has to plan with OpenBao down:
+
+```sh
+for h in pve pve1 pve2; do echo "$h: $(ssh root@$h "pvesm status --storage local-lvm | awk 'NR > 1 {print int(\$6 / 1048576), \"GB free\"}'; lvs --noheadings -o data_percent,metadata_percent pve/data" | xargs)"; done
+cd /work/Ansible/terraform/prd && cexec iac terraform init -input=false >/dev/null; echo "init $?"
+cexec iac terraform plan -input=false -no-color | grep -E '^(Plan|No changes)'
+```
+
+**Reading:** at least 30 GB free on each node, and neither percentage, data and metadata, above 85.
+`init 0` and `No changes.` Without all of it, don't stop a node.
+
 Stop the nodes, the leader last, and keep each disk as a thin snapshot on its own Proxmox node:
 
 ```sh
@@ -368,25 +396,40 @@ for n in 1 2 3; do curl -s https://srvvault$n.home:8200/v1/sys/health | jq -c '{
 - `failed=0`, after about 7 minutes, with `OpenBao initialized on srvvault1.` and `OpenBao backup
   pipeline not configured` in the output. Don't run the `cat` that the first message proposes: it
   prints a root token.
-- Three nodes with `"initialized":true,"sealed":false`, and `"standby":false` on `srvvault1` alone.
+- Three nodes with `"initialized":true,"sealed":false`, and `"standby":false` on one of them. In the
+  drill that was `srvvault1`. The role restarts each node, so the lead can move, and B7 takes the
+  node that has it.
 
 **B7. The restore**, step 4 of `openbao.md` §3, with the fresh root token kept off the screen:
 
 ```sh
 cd /work/Ansible; date -u +%T
+lead=$(for n in 1 2 3; do curl -s https://srvvault$n.home:8200/v1/sys/health | jq -r "select(.standby == false) | \"srvvault$n\""; done); echo "$lead"
 root=$(ssh ansible@srvvault1 'sudo cat /dev/shm/openbao-init.json' | jq -r .root_token)
-BAO_ADDR=https://srvvault1.home:8200 BAO_TOKEN=$root cexec iac bao operator raft snapshot restore /work/scratch/drill/raft.snap </dev/null; echo "exit $?"
+BAO_ADDR=https://$lead.home:8200 BAO_TOKEN=$root cexec iac bao operator raft snapshot restore /work/scratch/drill/raft.snap </dev/null; echo "exit $?"
 unset root; sleep 20; date -u +%T
 for n in 1 2 3; do curl -s https://srvvault$n.home:8200/v1/sys/health | jq -c '{initialized, sealed, standby}'; done
 ```
 
 **Reading.**
 
-- `exit 0`, then three nodes unsealed, one of them not a standby.
+- One name, `exit 0`, then three nodes unsealed, one of them not a standby.
 - A node that stays sealed: `ssh ansible@srvvault<n> sudo systemctl restart openbao`, and read
   again.
 - `could not verify hash file`: the seal key is not the snapshot's. Never add `-force`. Go to
   [If it fails half-way](#if-it-fails-half-way).
+
+Then the two standbys are restarted. Without it each one refuses what is asked of it directly, with
+`500` and `internal error`, and its health shows nothing of it:
+
+```sh
+for n in 1 2 3; do [ "$(curl -s https://srvvault$n.home:8200/v1/sys/health | jq .standby)" = true ] || continue
+  ssh ansible@srvvault$n 'sudo systemctl restart openbao'; sleep 15; done
+for n in 1 2 3; do curl -s -o /dev/null -w '%{http_code}\n' https://srvvault$n.home:8200/v1/sys/generate-root/attempt; done
+```
+
+**Reading:** three times `405`. It also shows that no node allows `generate-root`. In the drill this
+was found only in B8, with `500` from both standbys, and the restart mended it.
 
 Then steps 5 to 7 of §3. Nothing was rotated since B2, so the admin's and srviac's logins still
 work. The new nodes hold no `backup` secret_id. So the restored one goes, which no node holds any
@@ -398,12 +441,17 @@ srviac 'true'; echo "srviac exit $?"
 for a in $(bao list -format=json auth/approle/role/backup/secret-id </dev/null | jq -r '.[]'); do
   bao write auth/approle/role/backup/secret-id-accessor/destroy secret_id_accessor="$a" </dev/null; done
 cd ansible && cexec iac poetry run ansible-playbook playbooks/site-openbao.yml -e openbao_rotate_secret_ids=true -e '{"openbao_rotate_secret_id_roles": ["backup"]}'
-shred -u /work/Ansible/tmp/openbao-backup-secret-id
+shred -u /work/Ansible/tmp/openbao-backup-{secret-id,role-id,token}
+for n in 1 2 3; do ssh ansible@srvvault$n 'sudo stat -c "%s bytes" /etc/openbao/backup-secret-id; systemctl list-timers openbao-backup.timer --no-pager | sed -n 2p'; done
 ```
 
-**Reading:** `bao-login` answers with its address, `srviac exit 0`, and `failed=0`. `approle login
-failed` or another exit code: steps 5 and 6 of §3.
-Step 8 has nothing to do before the go-live.
+**Reading.**
+
+- `bao-login` answers with its address, `srviac exit 0`, and `failed=0`. `approle login failed` or
+  another exit code: steps 5 and 6 of §3.
+- For each node `36 bytes` and one timer with a next run. The converge ends green without them where
+  its own login to OpenBao was refused.
+- Step 8 has nothing to do before the go-live.
 
 **B8. The proof.** The store, by version, then each consumer:
 
@@ -415,7 +463,7 @@ for n in 1 2 3; do ssh ansible@srvvault$n 'sudo systemctl start openbao-backup.s
 k get clustersecretstores.external-secrets.io openbao-prd
 t=$(date -u +%FT%TZ)
 k annotate externalsecrets.external-secrets.io -A --all force-sync="$(date +%s)" --overwrite >/dev/null; sleep 90
-k get externalsecrets.external-secrets.io -A -o json | jq -r --arg t "$t" '[.items[] | "\(.status.conditions[] | select(.type == "Ready").reason) \(if .status.refreshTime > $t then "after" else "before" end)"] | group_by(.)[] | "\(.[0]): \(length)"'
+k get externalsecrets.external-secrets.io -A -o json | jq -r --arg t "$t" '[.items[] | select(.spec.refreshInterval != "0") | "\(.status.conditions[] | select(.type == "Ready").reason) \(if .status.refreshTime > $t then "after" else "before" end)"] | group_by(.)[] | "\(.[0]): \(length)"'
 jcurl /cancelQuietDown -X POST -o /dev/null
 jcurl '/job/AaC/job/Home%20Assistant%20Fleet/build' -X POST -o /dev/null; sleep 120
 jcurl '/job/AaC/job/Home%20Assistant%20Fleet/lastBuild/api/json?tree=number,building,result,timestamp'
@@ -425,15 +473,19 @@ jcurl '/job/AaC/job/Home%20Assistant%20Fleet/lastBuild/api/json?tree=number,buil
 
 - `same`. Any difference is a write the restore lost: do it again by hand, and say which.
 - Three voters. One node says `backup uploaded (…)`, two `not the Raft leader; nothing to do`.
-- The store reads `Valid`. The one line about the Secrets is `SecretSynced after: <n>`. With another
-  line, wait a minute and read again, then read that ExternalSecret's message.
+- The store reads `Valid`. The one line about the Secrets is `SecretSynced after: <n>`, 106 in the
+  drill. With another line, wait a minute and read again, then read that ExternalSecret's message.
+  Those with the interval `0` are left out: a generator made their value once, in the cluster itself,
+  and they never refresh. There were 16.
 - The build is new and ends `SUCCESS`: it reads its token from OpenBao. While `"building":true`,
   read again.
 
 **B9. The old disks go.** **Can't be undone, and [asked
 already](#1-the-restore-drills-of-openbao):** the disks hold the old cluster's data, which B8 has
-shown to be in the new one, and the nodes' audit logs of up to 90 days, which no backup has. Without
-B8's readings they stay.
+shown to be in the new one, and all the nodes' audit logs, which no backup has. Those can go back
+further than the 90 files that each node keeps: one file held all that was written before the daily
+rotation began in October 2026, so on 2027-01-01 the oldest line was of 2026-05-23. Without B8's
+readings the disks stay.
 
 ```sh
 for x in 'pve 913' 'pve1 914' 'pve2 915'; do set -- $x; ssh root@$1 "lvremove -y pve/keep-$2 && rm /root/keep-$2.conf"; done
@@ -443,11 +495,10 @@ ssh ansible@srvvault1 'sudo rm /dev/shm/openbao-init.json'; rm -rf /work/scratch
 **B10. What is written down:**
 
 - `openbao.md` § Drill log: the date and the times of B5 to B8. What proved wrong in §3 is corrected
-  there. Its step 5 was tried on 2027-01-01 and has what that showed.
-- AnsibleSpecs `decisions.md` § OpenBao backup / DR: the bullet "Recovery drill" says that both
-  drills were done, and when.
-- SOPs [`restore-drills.md`](../../../SOPs/sops/restore-drills.md): "Last drilled" and "Never
-  drilled", and a row in its run log for each drill.
+  there.
+- AnsibleSpecs `decisions.md` § OpenBao backup / DR: the date in the bullet "Recovery drills".
+- SOPs [`restore-drills.md`](../../../SOPs/sops/restore-drills.md): "Last drilled", and a row in its
+  run log.
 
 ### If it fails half-way
 
