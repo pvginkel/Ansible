@@ -1,5 +1,6 @@
-"""Each srviac task reaches srviac with one command: `plan` and `run` hand `iac` exactly
-`-c <script>`, which is all `iac-impl` accepts, and `ui` runs `secret-rotator-ui`.
+"""Each srviac task reaches srviac with one command: `plan` hands `iac` exactly `-c <script>`,
+which is all `iac-impl` accepts, `run` hands `secret-rotator-run` the leaf, and `ui` runs
+`secret-rotator-ui`.
 
 The command line is built as VS Code builds a shell task's on Linux: `_buildShellCommandLine`
 in `src/vs/workbench/contrib/tasks/browser/terminalTaskSystem.ts` (tag 1.105.0) with its bash
@@ -77,7 +78,7 @@ def srviac_tasks():
 
 REMOTE = {
     "plan": ["sudo", "iac", "-c", f"secret-rotator plan {LEAF}"],
-    "run": ["sudo", "iac", "-c", f"secret-rotator run {LEAF}"],
+    "run": ["secret-rotator-run", LEAF],
     "ui": ["secret-rotator-ui"],
 }
 

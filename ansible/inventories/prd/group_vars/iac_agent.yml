@@ -5,7 +5,7 @@
 # hosts don't reboot simultaneously.
 baseline_os_update_class: standalone
 
-# tmux holds SecretRotator's UI session (support/iac-agent/bin/secret-rotator-ui,
-# installed by the iac_agent role).
+# tmux holds SecretRotator's two sessions (support/iac-agent/bin/secret-rotator-ui
+# and secret-rotator-run, installed by the iac_agent role).
 baseline_extra_packages:
   - tmux

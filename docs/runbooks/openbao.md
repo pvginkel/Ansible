@@ -388,10 +388,10 @@ and the latest backup's Raft snapshot is restored into it.
    in `rotated`. Add the rotations made by hand since, with
    `secret-rotator run <leaf>`, which no log lists: the vendor tokens
    pasted since are among them, and the store holds their
-   predecessors. Run each again, on srviac:
+   predecessors. Run each again, on srviac, one after the other (§5):
 
    ```bash
-   ssh -t ansible@srviac "sudo iac -c 'secret-rotator run <leaf>'"
+   ssh -t ansible@srviac secret-rotator-run <leaf>
    ```
 
    For an AppRole leaf, `rotator/approle/<role>`, run `drop <role>`
@@ -538,7 +538,7 @@ ssh -t ansible@srviac "sudo iac -c 'secret-rotator annotate'"          # dry run
 ssh -t ansible@srviac "sudo iac -c 'secret-rotator annotate --apply'"  # writes them, and creates the marker leaves
 ssh -t ansible@srviac "sudo iac -c 'secret-rotator stamp <leaf> <key> --rotated-at <date>'"  # a key's rotation stamp (below)
 ssh -t ansible@srviac "sudo iac -c 'secret-rotator plan <leaf>'"       # the leaf's plans: when each falls due, every step
-ssh -t ansible@srviac "sudo iac -c 'secret-rotator run <leaf>'"        # runs one of them, its operator steps as prompts
+ssh -t ansible@srviac secret-rotator-run <leaf>                        # runs one of them, its operator steps as prompts; run it again to reattach
 ssh -t ansible@srviac secret-rotator-ui                                # every plan with an operator step, worked one at a time; run it again to reattach
 ```
 
@@ -561,6 +561,17 @@ also rotates a key by hand. A plan that failed stays stopped where it
 failed; both offer Retry, Abort (roll back) and Details. Neither heeds
 `dry_run`, `paused` or `kinds_enabled`. A value is pasted into a
 masked field or typed at a hidden prompt, never on a command line.
+
+The UI and `run <leaf>` each run in a tmux session of their own on
+srviac, `secret-rotator` and `secret-rotator-run`. A lost terminal
+leaves the plan running, and the same command shows it again. Come
+back to it: a plan that waits for an answer holds the rotator's lock,
+and a nightly run that starts then rotates nothing. There is one `run`
+session at a time: while it is there, `secret-rotator-run` attaches to
+it, whichever leaf it is given. A run that has ended stays on the
+screen with its exit status, done or failed. `Ctrl-b PgUp` scrolls
+back through it and `q` leaves that; Enter then closes the session,
+and the next leaf can start.
 
 A `manual` key's screen, or its prompt, shows the standard
 instructions of its credential type, the `type` in its entry's `args`
