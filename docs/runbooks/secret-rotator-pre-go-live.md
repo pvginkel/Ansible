@@ -587,8 +587,15 @@ Slice 054's V12 is settled there as well, after section 6.
 ## 4. The SSH host CA
 
 **Waits on** nothing. Agents run [`ssh-host-ca-rotation.md`](ssh-host-ca-rotation.md) from its step
-2 on. Its step 1 is done: the new key and its passphrase are on Ansible's branch
-`ssh-host-ca-new-key` since 2026-12-31, and RoboForm has both. Read the branch first:
+3 on. Its steps 1 and 2 are done:
+
+- **Step 1,** 2026-12-31: the new key and its passphrase are on Ansible's branch
+  `ssh-host-ca-new-key`, and RoboForm has both.
+- **Step 2,** 2027-01-01: `main` and the `iac` image have both lines, and so has every environment
+  that ran then and whose checkout could be pulled. What was left: the operator's machines, and the
+  environments whose checkout has work in it or that were stopped.
+
+Read the branch first:
 
 ```sh
 cd /work/Ansible && git fetch -q && git log -1 --stat --format='%h %cs %s' origin/ssh-host-ca-new-key
@@ -632,10 +639,10 @@ for ns in kubecoder-prd kubecoder-dev; do comm -23 \
   <(k -n $ns get pods -l app.kubernetes.io/managed-by=kubecoder -o name | cut -d/ -f2 | sort); done | grep -- -ansible-
 ```
 
-**The operator's,** in step 2 and again in step 6: `git pull` and the same script on their
-workstation, and the line by hand on any other machine that has it. They report the count. `wrkdev`
-had no such line on 2026-12-31, so there step 2 adds both. Ask for it once step 2 is pushed and the
-image is built, and stop there: step 3 waits for the answer.
+**The operator's,** in step 2 and again in step 6: the line by hand on each machine they connect from
+that has it, and `git pull` and the same script on `wrkdev`. They report the count. `wrkdev` had no
+such line on 2026-12-31, and the operator hardly uses it any more, so they may leave it out. Ask for
+it once step 2 is pushed and the image is built, and stop there: step 3 waits for the answer.
 
 The last check of step 6, a connection to an environment, is made from here and not from the
 workstation:
@@ -647,36 +654,20 @@ ssh -o BatchMode=yes -o StrictHostKeyChecking=yes ubuntu@$KUBECODER_ENVIRONMENT_
 **Reading:** `Permission denied (publickey)`. ssh says that only after it has accepted the host key.
 `Host key verification failed` is the fault to look for.
 
-**The narrowed pattern.** The trust line matches every host name, `*`. The line lives in
+**The narrowed pattern.** The old line matches every host name, `*`. The line lives in
 `~/.ssh/known_hosts` of the `iac` image, of KubeCoder's environments and of the workstation too, so
-whoever has the CA's key can pose there as any SSH server. The new line names the homelab's hosts
-alone. In step 2 this takes the place of the `printf`:
+whoever has the CA's key can pose there as any SSH server, until step 6 takes the old line out. The
+new line names the homelab's hosts alone, since 2027-01-01. To see whom it covers:
 
 ```sh
-cd /work/Ansible && git fetch -q
-names='pve,pve1,pve2,srv*,wrk*,*.home'
-printf '@cert-authority %s %s\n' "$names" "$(git show origin/ssh-host-ca-new-key:ansible/roles/step_ca/files/ssh_host_ca_key.pub)" >> ansible/files/known_hosts.d/homelab
-tail -n 1 ansible/files/known_hosts.d/homelab >/dev/shm/kh
+cd /work/Ansible && tail -n 1 ansible/files/known_hosts.d/homelab >/dev/shm/kh
 for h in $(cd ansible && cexec iac poetry run ansible managed --list-hosts 2>/dev/null | tail -n +2) "$KUBECODER_ENVIRONMENT_ID.home" github.com; do
   echo "$h $(ssh-keygen -F "$h" -f /dev/shm/kh | grep -c CA)"; done
 ```
 
 **Reading:** `1` for each host and for this environment, `0` for `github.com`. A host with `0` needs
-its name in the list, before the push. An environment is trusted by its full name,
-`<env-id>.home`, and no longer by its short one.
-
-The same commit corrects what still tells of the `*`, or has the line in Ansible's known_hosts
-alone: the comment at the top of `ansible/files/known_hosts.d/homelab`, step 2 of
-`ssh-host-ca-rotation.md`, [`step-ca-bootstrap.md`](step-ca-bootstrap.md) § "Commit the SSH host CA
-public key to the Ansible repo" and the passage on principals before it, and two passages of
-`ansible/roles/ssh_host_cert/README.md`. In AnsibleSpecs `decisions.md` § SSH host keys for managed
-VMs, two bullets are wrong today:
-
-- "Trust boundary" says that Ansible alone loads the line. It is in the four places that
-  `ssh-host-ca-rotation.md` § Where the trust line lives lists.
-- "No principal scoping in the SSH host policy" rests on that. Its reason becomes the narrowed line:
-  outside the homelab's names no client asks this CA, and inside them the certificate has to name
-  the host that was asked for.
+its name in the line, before step 3. An environment is trusted by its full name, `<env-id>.home`, and
+once the old line is gone no longer by its short one.
 
 **The old line goes** in step 6 of that runbook, five days after its step 3 and not before. **Can't
 be undone, the operator is asked first:** a host whose certificate the old key signed is refused
@@ -684,32 +675,7 @@ from then on. srvk8sdev is one while it stays off, and comes back by
 `playbooks/reissue-host-cert.yml`. The two old entries in RoboForm are **the operator's**: after
 step 5 they delete them and take `(new)` off the others.
 
-**A clone that fails shows no token.** One check is left of slice 050's work on srviac's `iac`. It
-runs the installed script and image against a repository that doesn't exist, and looks for the token
-in the output:
-
-```sh
-ssh ansible@srviac 'sudo bash -s' <<'E'
-umask 077; { cat /etc/iac/secrets.yaml; printf '\nrepos: [no-such-repo]\n'; } >/dev/shm/clone.yaml
-docker run --rm --pull=always --quiet \
-  --mount type=bind,source=/dev/shm/clone.yaml,target=/etc/iac/secrets.yaml,readonly \
-  -v /usr/local/bin/iac-impl:/usr/local/bin/iac-impl:ro \
-  registry:5000/iac:latest /usr/local/bin/iac-impl -c true >/dev/shm/clone.log 2>&1
-echo "exit $?"
-python3 - <<'P'
-import yaml
-class L(yaml.SafeLoader): pass
-L.add_constructor("!bao", lambda l, n: None)
-env = yaml.load(open("/etc/iac/secrets.yaml"), L)["env"]
-(token,) = [e["value"] for e in env if e["name"] == "GIT_API_TOKEN"]
-log = open("/dev/shm/clone.log").read()
-print("the clone failed:", "CalledProcessError" in log, "- the token in the output:", token in log)
-P
-rm /dev/shm/clone.log /dev/shm/clone.yaml
-E
-```
-
-**Reading:** a nonzero exit, then `the clone failed: True - the token in the output: False`.
+**A clone that fails shows no token:** done on 2027-01-01, and V10 of slice 050 is settled with it.
 
 **Settles**, in AnsibleSpecs
 `slices/completed/050_secrets_remediation_step_ca_newsfilter_iac_agent/verification.json`:
@@ -719,7 +685,6 @@ E
 - V06, its half about the restart: step 3's run reports `changed` on `Restart step-ca on its changed
   material`. Its other half, a missing namespace, waits for a bring-up of the cluster.
 - V05, after step 6: none of the four places has the old key.
-- V10: the reading above.
 
 ## 5. The counts and lists, and the seed kept still
 
