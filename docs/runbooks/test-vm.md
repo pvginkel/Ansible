@@ -148,9 +148,7 @@ cd /work/Ansible/ansible
 cexec iac poetry run ansible-playbook playbooks/site.yml --limit srvk3stest
 ```
 
-**Right:** `unreachable=0 failed=0`, with many tasks changed. Run the same again: `changed=0`. Don't
-put a `--check` before the first run. On a host that was never converged, a dry run stops at `Could
-not find the requested service prometheus-node-exporter`.
+**Right:** `unreachable=0 failed=0`, with many tasks changed. Run the same again: `changed=0`.
 
 ### 4. The node's secret
 

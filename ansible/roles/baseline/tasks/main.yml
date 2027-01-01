@@ -123,13 +123,18 @@
     purge: true
   environment:
     NEEDRESTART_MODE: a
+  register: _baseline_node_exporter_package
 
 - name: Enable prometheus-node-exporter
   ansible.builtin.systemd:
     name: prometheus-node-exporter
     enabled: true
     state: started
-  when: baseline_node_exporter
+  # A dry run on a new host has not installed the package, and the module
+  # fails on a unit it can't find.
+  when:
+    - baseline_node_exporter
+    - not (ansible_check_mode and _baseline_node_exporter_package is changed)
 
 - name: Validate baseline_os_update_class
   ansible.builtin.assert:
