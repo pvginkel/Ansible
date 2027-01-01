@@ -831,11 +831,10 @@ starts srvk8sdev when it is off, and the run shuts it down again. Slice 045, and
 
 ### Plan and check
 
-**Seen on 2027-01-01:** the counts and all seven plans read as below. The check on dev doesn't hold, so
-**the kind doesn't go on yet.** It waits for the card in YouTrack's project `SR` on dev's certificate.
-SecretRotator refuses the certificate of dev's apiserver, `CERTIFICATE_VERIFY_FAILED … CA cert does not
-include key usage extension`: Python's strict check, which MicroK8s's own CA doesn't pass. With that
-strictness off, in a snippet, all five lines of the check held. Run it again once the card is `Done`.
+**Seen on 2027-01-01:** the counts and all seven plans read as below, and so does the check on dev, at
+20:49 UTC with all five lines. **The kind waits for one card,** in YouTrack's project `SR`, on [the second
+restart of dev's apiserver](#the-second-restart-of-devs-apiserver): `eso-dev`'s plan is likely to meet it,
+and then rolls back. No check has to be run again for that card.
 
 The rotator can't read which secret_id `jenkins`, `backup`, `iac-agent` and `openbao-admin` hold. So
 its mint for a role that has more than one fails before it mints. For `eso` and `eso-dev` it reads
@@ -922,9 +921,9 @@ print("all hold:" if not left else "NOT:", *(left.items() if left else asks), se
   the ExternalSecret `ceph-csi-rbd-prd/csi-rbd-secret`.
 - `NOT:`, then a line for each that doesn't hold, with why. Don't enable the kind: `eso-dev`'s plan
   would fail there and roll back each night.
-  - `CERTIFICATE_VERIFY_FAILED`, on every line: SecretRotator refuses dev's certificate, as it did on
-    2027-01-01. The check prints it only after its 15 minutes. [`k8s-sa-token`](#k8s-sa-token)'s check
-    of the dev apiserver shows the same at once, so run that one first.
+  - `CERTIFICATE_VERIFY_FAILED`, on every line: SecretRotator refuses dev's certificate. The check
+    prints it only after its 15 minutes. [`k8s-sa-token`](#k8s-sa-token)'s check of the dev apiserver
+    shows the same at once, and says what the words after it mean, so run that one first.
   - `HTTP 403`: dev's `edit` doesn't let the token do it.
   - `HTTP 404: no such object` or `does not exist`: dev has it under another name than the kind
     (`DEV_ESO` and `DEV_SYNCED` in SecretRotator's `kinds/approle/__init__.py`).
@@ -2188,10 +2187,10 @@ the key names, writes the key with only the token changed, and deletes the old S
 
 ### Plan and check
 
-**Seen on 2027-01-01:** the four plans read as below. The check of the dev apiserver ended in
-`CERTIFICATE_VERIFY_FAILED`, so **the kind doesn't go on yet.** It waits for the same card as
-[`approle`](#approle), on dev's certificate. With Python's strict check off, in a snippet, the whole
-check read as below.
+**Seen on 2027-01-01:** the four plans read as below, and so does the check of the dev apiserver, at
+20:48 UTC, `v1.36.2`. Its first try, 58 seconds after the boot, got `Connection refused`. **The kind waits
+for the same card as [`approle`](#approle),** on [the second restart of dev's
+apiserver](#the-second-restart-of-devs-apiserver). No check has to be run again for it.
 
 ```sh
 cd /work/Ansible && . scripts/rotator-agent.sh
@@ -2253,16 +2252,19 @@ for verb in ("create", "get", "delete"):
   then `create`, `get` and `delete`, each `True`.
 - `CERTIFICATE_VERIFY_FAILED`: Python refuses the apiserver's certificate under the kubeconfig's CA.
   The dev plans would then fail, not be skipped: stop. The words after it say why:
-  - `CA cert does not include key usage extension`: the strict check, as on 2027-01-01. The mend is
-    SecretRotator's, in `devcluster.py`.
+  - `CA cert does not include key usage extension`: Python's strict check, which MicroK8s's own CA
+    doesn't pass. `connect`, in SecretRotator's `devcluster.py`, leaves that check out for dev alone.
   - `IP address mismatch`: the certificate must carry the IP `10.1.3.3`, as it did on 2027-01-01.
 - `False` for a verb: dev's `edit` doesn't grant it, and the dev plans rest on that grant: stop.
-- A transport error while dev is up: srviac doesn't reach `10.1.3.3:16443`.
+- `Connection refused` in the first two minutes after the boot: [the second restart of dev's
+  apiserver](#the-second-restart-of-devs-apiserver). Run the check again.
+- Any other transport error while dev is up: srviac doesn't reach `10.1.3.3:16443`.
 
 Then `ssh -o BatchMode=yes root@pve qm shutdown 919`, and `qm status 919` reads `status: stopped`
 some minutes later.
 
-**Settles:** this kind's part of slice 049's V22, the dev apiserver among its endpoints.
+**Settles:** this kind's part of slice 049's V22, the dev apiserver among its endpoints. Settled on
+2027-01-01.
 
 ### First night
 
@@ -3122,6 +3124,10 @@ take it up.
 both kinds take, in the dry-run week: first with prd, then with [dev](#the-ceph-checks-on-dev).
 Slice 061.
 
+**Seen on 2027-01-01:** every check read as below, on prd from 20:33 to 20:36 UTC and on dev from 20:46
+to 20:54. Both imports and both self-removals worked, and no added key is left in RGW: each cluster has
+one S3 key of `k8s`, the leaf's.
+
 They make the calls that the kinds' steps make, with the rotator's own clients and the credentials
 in the store, and no check prints a key. A traceback names the call that failed and its answer. `C`
 names the cluster: `prd` in the blocks below, `dev` when you run them again for dev.
@@ -3253,7 +3259,7 @@ print(f"client.{idle}", imported.key == key, imported.caps == active.caps, ceph.
 
 - `client.k8s-b True True <fsid>`. Ceph took the keyring from standard input, with the AES key that
   the rotator makes and the active client's caps, and the monitors take the new key. On prd, the
-  import created `client.k8s-b`. On dev it replaced the key that the converge gave it.
+  import of 2027-01-01 created `client.k8s-b`. On dev it replaced the key that the converge gave it.
 - `ceph auth import -i - in <VM> exited …`: Ceph refuses the keyring, and each plan would fail at
   its mint, its leaf unchanged. On dev this can also be squid refusing an AES key. Stop.
 - `False` first: Ceph holds another key than the one imported. `False` second: other caps than the
@@ -3296,7 +3302,7 @@ for endpoint in site.endpoints:
 ### The self-removal
 
 This one writes. It makes the mint's add, then its undo's removal, each signed with the leaf's key:
-the admin user removes a key of its own. The rotator has not seen RGW allow that:
+the admin user removes a key of its own. On 2027-01-01 RGW allowed that, on prd and on dev:
 
 ```sh
 cd /work/Ansible && . scripts/rotator-agent.sh; C=prd
@@ -3380,6 +3386,9 @@ print(left or "all three answer")'
   nightly run skips it. Run the block once more. If the part still doesn't answer, read it before
   you go on.
 
+Then wait until two minutes after the boot: [the second restart of dev's
+apiserver](#the-second-restart-of-devs-apiserver).
+
 **The converge** of the dev `microceph` role, which declares `client.k8s-b` with `client.k8s`'s
 caps:
 
@@ -3389,9 +3398,9 @@ cd /work/Ansible/ansible && cexec iac poetry run ansible-playbook playbooks/site
 
 **Reading.**
 
-- `changed` on `Create missing cephx users`, for `client.k8s-b` alone, where nothing has created it
-  yet. That gives it a key that Ceph makes and nobody holds, and the import replaces it. Read any
-  other change.
+- `changed=0` where `client.k8s-b` is there already, as on 2027-01-01. Where nothing has created it
+  yet, `changed` on `Create missing cephx users`, for it alone. That gives it a key that Ceph makes and
+  nobody holds, and the import replaces it. Read any other change.
 - Host key verification fails: srvk8sdev's SSH host certificate lapsed while it was off. Issue it
   again with `-e reissue_target=srvk8sdev` ([`ssh-host-cert-expiry.md`](ssh-host-cert-expiry.md)),
   then converge again.
@@ -3447,7 +3456,9 @@ sessions](#the-monitors-sessions), [the import](#the-import), [RGW's admin API](
 [the self-removal](#the-self-removal).
 
 **Reading:** as on prd, with one VM, `srvk8sdev`, and one RGW instance, `http://192.168.188.17`.
-`client.k8s` lists `srvk8sdev` while dev's pods mount Ceph volumes.
+`client.k8s: ['10.1.3.3'] ['10.1.3.3']` while dev's pods mount Ceph volumes. That is srvk8sdev: its clients
+come from its LAN address, which it has by DHCP, so its host_vars don't name it. A blocked rotation on dev
+names it by that address too.
 
 **The shutdown**, as the run makes it after a dev plan that started the VM, `sudo -n qm shutdown 919
 --timeout 300 --forceStop 1`:
@@ -3467,6 +3478,28 @@ the console line `srvk8sdev is not shut down: …`. The standing card would list
 up*, and every nightly run would try again ([`openbao.md`](openbao.md) §5). Read the traceback, then
 shut dev down by hand.
 
+#### The second restart of dev's apiserver
+
+**After a boot, dev's apiserver answers, and then goes away once more.** MicroK8s renews its certificates
+twice and restarts the apiserver each time, the second time when the pod network's interface comes up.
+On 2027-01-01 `all three answer` came 45 seconds after the boot. From 57 seconds on dev refused every
+connection, and after 73 it was back. srvk8sdev's journal has the same for nearly each boot before it: the
+second restart between 37 and 77 seconds, for up to 36. So wait until two minutes after the boot before you
+go on, and run a check again that ends in `Connection refused` before that:
+
+```sh
+ssh -o BatchMode=yes ansible@srvk8sdev 'sudo journalctl -b --no-pager -u snap.microk8s.daemon-apiserver-kicker | grep Reconfiguring; uptime'
+```
+
+**Reading:** `up 2 min` or more, and as a rule two lines `cert change detected. Reconfiguring the
+kube-apiserver`.
+
+**The plans on dev have no such wait yet.** `vm.start` ends at the first answer, so a step that meets the
+restart fails, and the plan rolls back. That holds for `eso-dev`'s plan of [`approle`](#approle), for two of
+[`k8s-sa-token`](#k8s-sa-token) and for dev's of [`cephx`](#cephx), and these three kinds wait for the card on
+it in YouTrack's project `SR`. [`rgw-admin`](#rgw-admin) and [`ssh-key`](#ssh-key) never talk to dev's
+apiserver.
+
 ## `rgw-admin`
 
 Two leaves, `shared/prd/ceph-rgw/s3` and `shared/dev/ceph-rgw/s3`: the S3 key of RGW's admin user
@@ -3479,6 +3512,9 @@ Slice 061.
 [the Ceph checks](#the-ceph-checks) read as they should on both clusters.
 
 ### Plan and check
+
+**Seen on 2027-01-01:** both plans read as below, and its checks as they should, on prd and on dev. The
+kind can go on once the operator has said yes.
 
 ```sh
 cd /work/Ansible && . scripts/rotator-agent.sh
@@ -3555,6 +3591,11 @@ srvk8sdev when it is off, and the run shuts it down again. Slice 061.
 [the Ceph checks](#the-ceph-checks) read as they should on both clusters.
 
 ### Plan and check
+
+**Seen on 2027-01-01:** both plans read as below, and its checks as they should, on prd and on dev. **The
+kind waits for one card,** in YouTrack's project `SR`, on [the second restart of dev's
+apiserver](#the-second-restart-of-devs-apiserver), which the first of dev's four syncs is
+likely to meet. Then it waits for the operator's yes.
 
 ```sh
 cd /work/Ansible && . scripts/rotator-agent.sh

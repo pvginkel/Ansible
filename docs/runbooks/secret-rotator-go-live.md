@@ -33,11 +33,11 @@ rotation as the rotator does it.
 **Where it stands.** Sections 1 to 7 and W1 were done on 2027-01-01. Each has its own note, and none of
 their blocks is run again. The rotator runs every night at 05:30 UTC, in dry run.
 
-- **The operator has one step left:** the opening of [the first
-  file](#7--iacscheduled-secret-rotation) with the backups' age key. The dry-run week doesn't wait for
-  it. It is best done before the first live night.
-- **Next is [the dry-run week](#the-dry-run-week).** Its first night is that of 2027-01-02. Of its seven
-  preparations the first six are done, and number 7 is next.
+- **The operator has no step left in these sections.** Their last one, the opening of [the first
+  file](#7--iacscheduled-secret-rotation) with their own age key, was done on 2027-01-01.
+- **Next is [the dry-run week](#the-dry-run-week).** Its first night is that of 2027-01-02. Its seven
+  preparations are done, but for `terraform`'s own plan and check. What some kinds still wait for is in
+  [§ The order](#the-order).
 - **Nothing more has to be prepared for `ssh-key`.** The operator renewed their Linux password on
   2027-01-01, so their account on srvvault1 to 3 has one again. Left are their yes, and what is read on
   the day of its commit: [`ssh-key`, Before the commit](secret-rotator-kinds.md#before-the-commit).
@@ -50,9 +50,9 @@ writes, and passing a secret from one place to another unseen. Ansible's `CLAUDE
 rules for all other work.
 
 **The operator's** steps carry that mark, with what they do and what they report. In this runbook
-one is left that must be done: their opening of the first backup in [section
-7](#7--iacscheduled-secret-rotation). Their sitting of 2026-12-31 made the tokens and the Keycloak
-clients, and on 2027-01-01 they entered their Linux password in OpenBao and renewed it.
+none is left that must be done. Their sitting of 2026-12-31 made the tokens and the Keycloak
+clients. On 2027-01-01 they entered their Linux password in OpenBao and renewed it, and opened the
+first backup of [section 7](#7--iacscheduled-secret-rotation).
 Theirs again are a token that turns out wrong (sections 4 and 5), the few steps marked in
 the other three runbooks, and always the promotion of KubeCoder: only the operator runs
 `KubeCoder/Promote-PRD`.
@@ -780,7 +780,7 @@ From here the seed may change again.
 
 ## 7 — `IaC/Scheduled Secret Rotation`
 
-**Done on 2027-01-01, but for the operator's opening of the first file,** below. Build #1, a dry run, was
+**Done on 2027-01-01,** the operator's opening of the first file, below, included. Build #1, a dry run, was
 `SUCCESS` at 18:56 UTC, with both backups on Drive. It made the standing card, and its digest had 25
 rotations that it would have done. The job's trigger is 05:30 UTC, and the silence on
 `SecretRotatorStale` is expired. The job exists: don't create it again.
@@ -899,10 +899,10 @@ EOF
   running` is the container's own state backend, which serves this start too.
 - `3`, the rotator's three entries, which only the file can have given, and `exit 0`.
 
-**The first file, opened with the real key. The operator's,** once: nobody has opened a file of
-`srviac-secrets` with the backups' age key yet, and a cold boot rests on it. First read how many
-entries it must have. On 2027-01-01 it was 24, and the first file is
-`20270101T185605Z_secrets.yaml.age`. Each night adds a file, and the number changes only with srviac's
+**The first file, opened with the real key. The operator's,** and done on 2027-01-01: they opened a
+file of `srviac-secrets` with their own age key and read `24 entries`, the number it must have. A cold
+boot rests on that. The steps stay for a later time, such as after a change of the age key. First read
+how many entries the file must have. Each night adds a file, and the number changes only with srviac's
 own. This prints the number alone:
 
 ```sh
@@ -1000,12 +1000,12 @@ check" of the kind's section in [`secret-rotator-kinds.md`](secret-rotator-kinds
    hosts. [The renewal](secret-rotator-kinds.md#the-renewal-by-hand) came the same day.
 5. [The annotations of the new leaves](#the-annotations-of-the-new-leaves), below: done on 2027-01-01.
 6. Every other kind of [§ The order](#the-order), top to bottom: its plan and its check. Done on
-   2027-01-01, from `approle` to `step-ca-password`. Every plan and every check on prd reads as its
-   section says. The checks on dev of `approle` and `k8s-sa-token` don't hold: SecretRotator refuses the
-   certificate of dev's apiserver. Those two, `jenkins-job-token` and `terraform` don't go on before what
-   [§ The order](#the-order) says they wait for. `terraform`'s own plan and check are left until then.
-7. [The Ceph kinds](secret-rotator-kinds.md#the-ceph-checks), prd's checks, then dev's with srvk8sdev up.
-   Dev's "The dev write token's sync" meets the same refusal until it is mended.
+   2027-01-01, from `approle` to `step-ca-password`. Every plan and every check reads as its section
+   says. The checks on dev of `approle` and `k8s-sa-token` held once SecretRotator took the certificate of
+   dev's apiserver, the same evening. `terraform`'s own plan and check are left until what
+   [§ The order](#the-order) says it waits for.
+7. [The Ceph kinds](secret-rotator-kinds.md#the-ceph-checks), prd's checks, then dev's with srvk8sdev up:
+   done on 2027-01-01. Every plan and every check of both kinds holds on both clusters.
 
 A check that fails is mended in this week, or its kind doesn't go on when its turn comes.
 
@@ -1098,9 +1098,9 @@ One kind goes on per commit and per night, each after a clean night, by design r
 - **Six kinds wait for something** beside a clean night. Each one's section has how it is read:
   - `ssh-key`: the newest `IaC/Scheduled Drift` is `SUCCESS`, or `UNSTABLE` with no description, as it is
     while srvk8sdev is off.
-  - `approle`, `k8s-sa-token` and `cephx`: SecretRotator takes the certificate of dev's apiserver, by the
-    card on it in YouTrack's project `SR`. Then the checks on dev of the first two, with srvk8sdev up,
-    hold. On 2027-01-01 they didn't.
+  - `approle`, `k8s-sa-token` and `cephx`: a plan on dev outlasts [the second restart of dev's
+    apiserver](secret-rotator-kinds.md#the-second-restart-of-devs-apiserver), by the card on it in
+    YouTrack's project `SR`. Their checks on both clusters hold since 2027-01-01.
   - `jenkins-job-token`: IoTSupport's architecture trigger is mended, by its card in YouTrack's
     project `IS`.
   - `terraform`: slice 078 is done, which teaches the rotator a stage that reaches production only
