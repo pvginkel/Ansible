@@ -34,8 +34,13 @@ three: https://pilot.ginbov.nl/projects/secret-rotation/items/103/blocks/D1. Rea
 A2. Without a yes there, neither drill starts. With it, no step asks again.
 
 Neither drill runs between 01:30 and 06:00 by the nodes' clock, when the backups and the nodes' own
-reboots run. During a drill nobody promotes KubeCoder and nobody restarts this environment: either
-one empties `/dev/shm/drill`, which holds the drill's working files.
+reboots run.
+
+**The working files** of drill B are in `/work/scratch/drill`. A restart of the environment and a
+promotion of KubeCoder leave them there; only a reset of the environment takes them. None of them
+holds a secret in the clear: OpenBao's seal encrypts the snapshot, and age the bundle. What does hold
+one, a token or a Terraform plan file, is used up in the step that makes it. After a restart that
+step is run again.
 
 ### Drill A: one node lost
 
@@ -105,8 +110,7 @@ says `Healthy: false` and a failure tolerance of 0.
 **A3. The node comes back**, by [`openbao.md`](openbao.md) §2:
 
 ```sh
-(umask 077; mkdir -p /dev/shm/drill)
-cd /work/Ansible/terraform/prd && cexec iac terraform plan -input=false -out=/dev/shm/drill/tf.plan | tail -n 12
+cd /work/Ansible/terraform/prd && cexec iac terraform plan -input=false -out=/dev/shm/tf.plan | tail -n 12
 ```
 
 **Reading:** `Plan: 1 to add, 0 to change, 0 to destroy.`, the VM of `srvvault3`. Stop at anything
@@ -114,7 +118,7 @@ else.
 
 ```sh
 date -u +%T
-cd /work/Ansible/terraform/prd && cexec iac terraform apply -input=false /dev/shm/drill/tf.plan | tail -n 3
+cd /work/Ansible/terraform/prd && cexec iac terraform apply -input=false /dev/shm/tf.plan | tail -n 3; rm /dev/shm/tf.plan
 date -u +%T
 cd /work/Ansible/ansible && cexec iac poetry run ansible-playbook playbooks/site-openbao.yml
 date -u +%T
@@ -139,7 +143,6 @@ ssh ansible@srvvault3 'sudo journalctl -u openbao --since -30min --no-pager -o c
 cd /work/Ansible && . scripts/rotator-agent.sh
 bao operator raft autopilot state </dev/null | grep -E '^Healthy|Tolerance|Name:|Healthy:|Last Index'
 for n in 1 2 3; do echo "srvvault$n $(ssh ansible@srvvault$n 'ip -br addr' | grep -c '10\.1\.0\.39/')"; done
-rm -rf /dev/shm/drill
 ```
 
 **Reading:** `Healthy: true` for the cluster and for each node, a failure tolerance of 1, and a last
@@ -183,8 +186,10 @@ three turns:
 | 2 | B1 to B3: Jenkins quiet, the backup, a node that takes the recovery keys | runs one command and types four keys, then Done |
 | 3 | B4 to B10, without a stop | nothing, unless it fails half-way |
 
-Between two turns this environment can stop, and `/dev/shm/drill` goes with it. Nothing is lost by
-that before B5: the turn that finds it gone starts again at B1, and asks for the typing anew.
+Between two turns this environment can stop, and the working files stay. A turn that finds
+`/work/scratch/drill` gone all the same, after a reset, starts again at B1 and asks for the typing
+anew. **From B5 to B8** nobody promotes KubeCoder and nobody restarts this environment: either one
+stops the agent while OpenBao is down.
 
 **B0. The operator starts it.** First A1's block reads as it did there. Then register the document.
 Nothing is stopped or made quiet before their Done on it. It says:
@@ -199,8 +204,9 @@ Nothing is stopped or made quiet before their Done on it. It says:
   step's outcome before the next. From that Done to the end of the drill is about half an hour, by
   estimate.
 - **When:** this Done comes between 06:00 and 23:00.
-- **Until the drill has reported,** no session writes a secret to OpenBao, and nobody promotes
-  KubeCoder.
+- **Until the drill has reported,** no session writes a secret to OpenBao.
+- **From their second Done until then,** nobody promotes KubeCoder and nobody restarts this
+  environment, since that stops the agent while OpenBao is down.
 
 **B1. Quiet.** Jenkins starts no build from here on. Check that nothing else is running:
 
@@ -221,7 +227,8 @@ pod, no Application. Wait for what still runs.
 **B2. The backup.** A fresh one, then the list of all that the store holds, by version:
 
 ```sh
-(umask 077; mkdir -p /dev/shm/drill); cat > /dev/shm/drill/inventory <<'E'
+mkdir -p /work/scratch && mkdir -p -m 700 /work/scratch/drill && rm -rf /work/scratch/drill/{raft.snap,snap}
+cat > /work/scratch/drill/inventory <<'E'
 w() { bao kv list -mount=kv -format=json "$1" | jq -r '.[]' | while read -r k; do
   case $k in */) w "$1$k" ;; *) bao kv metadata get -mount=kv -format=json "$1$k" \
     | jq -r --arg l "$1$k" '"\($l) \(.data.current_version) \(.data.updated_time)"' ;; esac; done; }
@@ -232,12 +239,12 @@ E
 cd /work/Ansible && . scripts/rotator-agent.sh
 bao operator raft autopilot state </dev/null | head -n 3
 ssh ansible@srvvault1 'sudo systemctl start openbao-backup.service; sudo journalctl -u openbao-backup -n 5 --no-pager -o cat'
-cexec iac sh /dev/shm/drill/inventory </dev/null >/dev/shm/drill/before.txt; wc -l /dev/shm/drill/before.txt
+cexec iac sh /work/scratch/drill/inventory </dev/null >/work/scratch/drill/before.txt; wc -l /work/scratch/drill/before.txt
 d='gdrive-pieter:Homelab Backups/openbao'
 f=$(k -n storage-prd exec deploy/backup-server -- rclone lsf "$d/" --include '*_openbao-backup.tgz.age' | sort | tail -n 1)
 k -n storage-prd exec deploy/backup-server -- rclone lsl "$d/$f"
-k -n storage-prd exec deploy/backup-server -- rclone cat "$d/$f" >/dev/shm/drill/bundle.tgz.age
-stat -c %s /dev/shm/drill/bundle.tgz.age
+k -n storage-prd exec deploy/backup-server -- rclone cat "$d/$f" >/work/scratch/drill/bundle.tgz.age
+stat -c %s /work/scratch/drill/bundle.tgz.age
 ```
 
 **Reading.**
@@ -261,33 +268,50 @@ curl -s -o /dev/null -w '%{http_code}\n' https://srvvault3.home:8200/v1/sys/gene
 **Reading:** `{"sealed":false,"standby":true}`, then `200`. `405` means the line is not in the file,
 or the node has not restarted.
 
-The script the operator runs. It asks again for what is refused, and when it is run again, for what
-is still missing:
+The script the operator runs. Three recovery keys make a root token, which shows that they are the
+cluster's. The script tries that token and ends it at once: neither the token nor its one-time
+password is ever in a file or on a command line. Then the age key opens the bundle. The script asks
+again for what is refused, and when it is run again, for what is still missing:
 
 ```sh
-cat > /dev/shm/drill/type <<'E'
+cat > /work/scratch/drill/type <<'E'
 #!/bin/bash
 # Drill B, the operator's part. Nothing that is typed here is shown.
-set -o pipefail; umask 077; cd /work/Ansible || exit
-d=/dev/shm/drill
-gen() { BAO_ADDR=https://srvvault3.home:8200 cexec iac bao operator generate-root "$@"; }
-until jq -e .complete $d/root.json >/dev/null 2>&1; do
-  gen -cancel </dev/null >/dev/null
-  gen -init -format=json </dev/null >$d/init.json || exit
+set -o pipefail; umask 077; d=/work/scratch/drill; root=
+gen=https://srvvault3.home:8200/v1/sys/generate-root; tok=https://secrets/v1/auth/token
+api() { curl -sS --max-time 20 -X "$1" -K <(printf 'header = "X-Vault-Token: %s"\n' "$root") --data-binary @- "${@:2}"; }
+ask() { read -rsp "$1: " s || exit; echo; s=${s//[^A-Za-z0-9+\/=-]/}; }
+until [ -e $d/recovery.ok ]; do
+  api DELETE $gen/attempt </dev/null; a=$(printf '{}' | api PUT $gen/attempt)
+  n=$(printf %s "$a" | jq -r '.nonce // empty')
+  [ -n "$n" ] || { echo 'srvvault3 takes no recovery keys. Say so in the document.'; exit 1; }
   for i in 1 2 3; do
-    read -rsp "recovery key $i of 3: " s || exit; echo
-    printf %s "$s" | gen -format=json -nonce="$(jq -r .nonce $d/init.json)" - >$d/root.json || break
+    ask "recovery key $i of 3"
+    [ $i = 3 ] && trap '' INT TERM HUP  # a token that is made here is also ended here
+    r=$(printf '{"key":"%s","nonce":"%s"}' "$s" "$n" | api PUT $gen/update)
   done
-  jq -e .complete $d/root.json >/dev/null 2>&1 || echo 'Refused. Type all three again, each one once.'
+  if [ "$(printf %s "$r" | jq -r .complete)" = true ]; then
+    root=$(printf '%s\n%s\n' "$(printf %s "$r" | jq -r .encoded_token)" "$(printf %s "$a" | jq -r .otp)" | python3 -I -c '
+import base64, sys
+made, otp = sys.stdin.read().split()
+made = base64.b64decode(made + "=" * (-len(made) % 4))
+print(bytes(a ^ b for a, b in zip(made, otp.encode(), strict=True)).decode())')
+    p=$(api GET $tok/lookup-self </dev/null | jq -c .data.policies)
+    api POST $tok/revoke-self </dev/null
+    p="$p $(api GET $tok/lookup-self -o /dev/null -w '%{http_code}' </dev/null)"; root=
+    [ "$p" = '["root"] 403' ] || { echo "The token read: $p. Say so in the document."; exit 1; }
+    date -u +%FT%TZ >$d/recovery.ok
+  else echo 'Refused. Type all three again, each one once.'; fi
+  trap - INT TERM HUP
 done
 until [ -s $d/raft.snap ]; do
-  read -rsp 'age private key: ' s || exit; echo
+  ask 'age private key'
   printf '%s\n' "$s" | cexec iac age -d -i - $d/bundle.tgz.age | tar xz -C $d raft.snap manifest.json \
     || { rm -f $d/raft.snap; echo 'Refused. Type it again.'; }
 done
 echo 'All four are taken. Press Done in the document.'
 E
-bash -n /dev/shm/drill/type && echo ready
+bash -n /work/scratch/drill/type && echo ready
 ```
 
 It takes the snapshot out of the bundle alone. The bundle's `kv.json`, all secrets in the clear, is
@@ -296,36 +320,32 @@ not written.
 **The operator's:** register the second document, and end the turn. Its one action:
 
 - Open a terminal in this environment, which the document names by `$KUBECODER_ENVIRONMENT_ID`, and
-  run `bash /dev/shm/drill/type`. Type three recovery keys and the age private key. Nothing of it
-  shows on the screen.
+  run `bash /work/scratch/drill/type`. Type three recovery keys and the age private key. Nothing of
+  it shows on the screen.
 - It ends on `All four are taken.` Then press Done. Jenkins stands still until then.
 - Where a key stays refused, stop with Ctrl-C and say so in the document. `No such file or
-  directory` means that the environment has stopped meanwhile: press Done, and the agent prepares it
+  directory` means that the environment was reset meanwhile: press Done, and the agent prepares it
   again.
 
-**B4. What they typed opens both.** The agent tries the root token that the recovery keys made, ends
-it, and closes the follower again. Then the snapshot:
+**B4. What they typed opens both.** The agent closes the follower again. Then the snapshot:
 
 ```sh
-cd /work/Ansible; export BAO_ADDR=https://srvvault3.home:8200; ls /dev/shm/drill
-root=$(jq -j .encoded_token /dev/shm/drill/root.json \
-  | cexec iac bao operator generate-root -decode=- -otp="$(jq -r .otp /dev/shm/drill/init.json)")
-BAO_TOKEN=$root cexec iac bao token lookup -format=json </dev/null | jq -c .data.policies
-BAO_TOKEN=$root cexec iac bao token revoke -self </dev/null
-unset root; rm /dev/shm/drill/init.json /dev/shm/drill/root.json
+cd /work/scratch/drill && ls && cat recovery.ok
 ssh ansible@srvvault3 "sudo sed -i '/disable_unauthed_generate_root_endpoints/d' /etc/openbao/openbao.hcl && sudo systemctl restart openbao"
 sleep 15; curl -s -o /dev/null -w '%{http_code}\n' https://srvvault3.home:8200/v1/sys/generate-root/attempt
-cd /dev/shm/drill && jq -c . manifest.json && mkdir -p snap && tar xzf raft.snap -C snap && (cd snap && sha256sum -c SHA256SUMS)
+jq -c . manifest.json && mkdir -p snap && tar xzf raft.snap -C snap && (cd snap && sha256sum -c SHA256SUMS)
 ```
 
 **Reading.**
 
-- `["root"]`, then `Success! Revoked token`, then `405`. The one-time password on the command line
-  opens nothing without the encoded token, which goes in on stdin.
+- `recovery.ok` holds the minute in which the three keys made a root token, and it was ended. Then
+  `405`.
 - `exported_at` is B2's minute, and each file of the snapshot reads `OK`. Anything else: stop. The
   cluster still runs, and the backups are what has to be mended.
-- No `/dev/shm/drill`, or one without `root.json` and `raft.snap`: the environment stopped. Start
-  again at B1. Each of its steps can be run twice.
+- No `recovery.ok` or no `raft.snap`: the keys were not all taken. Read what the operator wrote, and
+  put the second document to them again.
+- No `/work/scratch/drill`: the environment was reset. Close the follower, and start again at B1.
+  Each of its steps can be run twice.
 - Recovery keys that OpenBao refuses: stop the drill, close the follower, and `jcurl
   /cancelQuietDown -X POST`. A restore from an older snapshot would then have no way in, and the
   operator decides.
@@ -338,25 +358,12 @@ for another day. First show that there was no such write:
 
 ```sh
 cd /work/Ansible && . scripts/rotator-agent.sh
-cexec iac sh /dev/shm/drill/inventory </dev/null | diff /dev/shm/drill/before.txt - && echo same
+cexec iac sh /work/scratch/drill/inventory </dev/null | diff /work/scratch/drill/before.txt - && echo same
 ```
 
 **Reading:** `same`. A line that differs is a secret written since. Then take B2 again, and the
-operator types the age key for the new bundle, by a new document as in B3. This makes the script ask
-for that key alone, and of B4 only the last line is run after it:
-
-```sh
-rm /dev/shm/drill/raft.snap; echo '{"complete":true}' >/dev/shm/drill/root.json
-```
-
-Put a copy of the working files on `pve`, for a turn that ends before the drill does. OpenBao's seal
-encrypts the snapshot, and the disks kept beside it hold the same data:
-
-```sh
-tar c -C /dev/shm/drill raft.snap before.txt inventory | ssh root@pve 'umask 077; cat >/root/keep-drill.tar; tar tf /root/keep-drill.tar'
-```
-
-**Reading:** the three names.
+operator types the age key for the new bundle, by a new document as in B3. B2 removes the old
+snapshot, so the script asks for that key alone, and of B4 only the last line is run after it.
 
 Stop the nodes, the leader last, and keep each disk as a thin snapshot on its own Proxmox node:
 
@@ -379,14 +386,15 @@ for x in 'pve2 915' 'pve1 914' 'pve 913'; do set -- $x; ssh root@$1 "qm destroy 
 these blocks do without it:
 
 ```sh
-cd /work/Ansible/terraform/prd && cexec iac terraform plan -input=false -out=/dev/shm/drill/tf.plan | tail -n 12
+cd /work/Ansible/terraform/prd && cexec iac terraform plan -input=false -out=/dev/shm/tf.plan | tail -n 12
 ```
 
-**Reading:** `Plan: 3 to add, 0 to change, 0 to destroy.`, the three VMs.
+**Reading:** `Plan: 3 to add, 0 to change, 0 to destroy.`, the three VMs. The plan file can hold
+secrets in the clear, so it stays in `/dev/shm`. Where it is gone, after a restart, plan again.
 
 ```sh
 date -u +%T
-cd /work/Ansible/terraform/prd && cexec iac terraform apply -input=false /dev/shm/drill/tf.plan | tail -n 3
+cd /work/Ansible/terraform/prd && cexec iac terraform apply -input=false /dev/shm/tf.plan | tail -n 3; rm /dev/shm/tf.plan
 date -u +%T
 ls /work/Ansible/tmp/openbao-backup-secret-id
 cd /work/Ansible/ansible && cexec iac poetry run ansible-playbook playbooks/site-openbao.yml
@@ -407,7 +415,7 @@ for n in 1 2 3; do curl -s https://srvvault$n.home:8200/v1/sys/health | jq -c '{
 ```sh
 cd /work/Ansible; date -u +%T
 root=$(ssh ansible@srvvault1 'sudo cat /dev/shm/openbao-init.json' | jq -r .root_token)
-BAO_ADDR=https://srvvault1.home:8200 BAO_TOKEN=$root cexec iac bao operator raft snapshot restore /dev/shm/drill/raft.snap </dev/null; echo "exit $?"
+BAO_ADDR=https://srvvault1.home:8200 BAO_TOKEN=$root cexec iac bao operator raft snapshot restore /work/scratch/drill/raft.snap </dev/null; echo "exit $?"
 unset root; sleep 20; date -u +%T
 for n in 1 2 3; do curl -s https://srvvault$n.home:8200/v1/sys/health | jq -c '{initialized, sealed, standby}'; done
 ```
@@ -441,7 +449,7 @@ Step 8 has nothing to do before the go-live.
 
 ```sh
 cd /work/Ansible && . scripts/rotator-agent.sh
-cexec iac sh /dev/shm/drill/inventory </dev/null | diff /dev/shm/drill/before.txt - && echo same
+cexec iac sh /work/scratch/drill/inventory </dev/null | diff /work/scratch/drill/before.txt - && echo same
 bao operator raft list-peers </dev/null
 for n in 1 2 3; do ssh ansible@srvvault$n 'sudo systemctl start openbao-backup.service; sudo journalctl -u openbao-backup -n 5 --no-pager -o cat | grep openbao-backup:'; done
 k get clustersecretstores.external-secrets.io openbao-prd
@@ -469,8 +477,7 @@ B8's readings they stay.
 
 ```sh
 for x in 'pve 913' 'pve1 914' 'pve2 915'; do set -- $x; ssh root@$1 "lvremove -y pve/keep-$2 && rm /root/keep-$2.conf"; done
-ssh root@pve 'rm /root/keep-drill.tar'
-ssh ansible@srvvault1 'sudo rm /dev/shm/openbao-init.json'; rm -rf /dev/shm/drill
+ssh ansible@srvvault1 'sudo rm /dev/shm/openbao-init.json'; rm -rf /work/scratch/drill
 ```
 
 **B10. What is written down:**
@@ -486,18 +493,13 @@ ssh ansible@srvvault1 'sudo rm /dev/shm/openbao-init.json'; rm -rf /dev/shm/dril
 ### If it fails half-way
 
 Before B5's `qm destroy` nothing has changed: start the nodes that are stopped, `lvremove -y
-pve/keep-<id>`, remove `/root/keep-drill.tar` on `pve`, close srvvault3 with B4's `sed`, and `jcurl
-/cancelQuietDown -X POST`.
+pve/keep-<id>`, close srvvault3 with B4's `sed`, and `jcurl /cancelQuietDown -X POST`.
 
 After it, mend what failed and go on where the cause is plain: a VM that Terraform can't create, or
 a converge that stops. The old disks wait. Otherwise the operator decides between another try and
 the way back to the old cluster: register a document that says what failed, what you recommend, and
-that OpenBao is down and Jenkins stands still until they answer. When you go on after it and
-`/dev/shm/drill` is gone, get the files back:
-
-```sh
-(umask 077; mkdir -p /dev/shm/drill); ssh root@pve 'cat /root/keep-drill.tar' | tar x -C /dev/shm/drill; ls /dev/shm/drill
-```
+that OpenBao is down and Jenkins stands still until they answer. The working files wait in
+`/work/scratch/drill`.
 
 Going back needs the new VMs, whose disks are replaced by the old ones, as Proxmox itself rolls back
 a snapshot on this storage. Nobody has tried it here. All three are stopped before the first one
