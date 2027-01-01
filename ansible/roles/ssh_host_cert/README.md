@@ -4,7 +4,7 @@ Issues and renews a homelab `step-ca` **SSH host certificate** for a
 managed host's ed25519 host key, and serves it from `sshd`. Once every
 host carries a certificate, host-key verification collapses from a
 per-host pinned key in `files/known_hosts.d/` to a single committed
-`@cert-authority *` line.
+`@cert-authority` line, whose pattern names the homelab's hosts.
 
 Design: `/work/AnsibleSpecs/slices/ssh-host-ca.md`.
 
@@ -102,11 +102,13 @@ The role asserts it resolves.
   root cert is in the trust store so the target trusts `ca.home`.
 - The `ansible-jwk` provisioner must have `enableSSHCA: true` and SSH
   host claims (47-day default duration). Its SSH host **policy** is
-  left empty (allow-all on principals) — the `@cert-authority` line
-  lives only in Ansible's known_hosts and Ansible only connects to
-  homelab hostnames, so ssh's own principal-vs-connect-target check
-  is what actually scopes a forged cert. Adding a host needs no CA
-  change. See `docs/runbooks/step-ca-bootstrap.md`.
+  left empty (allow-all on principals). What scopes a forged cert is
+  the `@cert-authority` line, which names the homelab's hosts alone in
+  each of the four places it lives
+  (`docs/runbooks/ssh-host-ca-rotation.md`), and, for those names,
+  ssh's own principal-vs-connect-target check. Adding a host needs no
+  CA change, only a name that the line's pattern matches. See
+  `docs/runbooks/step-ca-bootstrap.md`.
 
 ## Notes
 

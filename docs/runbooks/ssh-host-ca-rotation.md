@@ -94,13 +94,17 @@ retired in turn.
 
 ## 2. Trust the new key beside the old one
 
-Add the new line to the repo file and push it:
+Add the new line to the repo file, with the host names of the line that
+is there, and push it:
 
 ```sh
 cd ~/source/Ansible && git fetch
-printf '@cert-authority * %s\n' "$(git show origin/ssh-host-ca-new-key:ansible/roles/step_ca/files/ssh_host_ca_key.pub)" >> ansible/files/known_hosts.d/homelab
-grep -c '^@cert-authority ' ansible/files/known_hosts.d/homelab    # 2
-git add ansible/files/known_hosts.d/homelab
+f=ansible/files/known_hosts.d/homelab
+names=$(awk '/^@cert-authority / {n = $2} END {print n}' "$f")
+echo "$names"    # the homelab's names: pve,pve1,pve2,srv*,wrk*,*.home
+printf '@cert-authority %s %s\n' "$names" "$(git show origin/ssh-host-ca-new-key:ansible/roles/step_ca/files/ssh_host_ca_key.pub)" >> "$f"
+grep -c '^@cert-authority ' "$f"    # 2
+git add "$f"
 git commit -m 'known_hosts: trust the new SSH host CA beside the old one'
 git push
 ```

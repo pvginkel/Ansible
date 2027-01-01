@@ -1,7 +1,14 @@
 # Homelab SSH host CA. Every managed host serves a step-ca-signed host
 # certificate (ssh_host_cert role); this one @cert-authority line is
 # what replaces the per-host pinned keys that used to live in this
-# directory. The `*` pattern is intentional — scoping is enforced by
-# the certificate's own principals, not by the hostname pattern.
+# directory. There are two while the CA's key is being replaced
+# (docs/runbooks/ssh-host-ca-rotation.md).
+#
+# The pattern names the homelab's hosts, because this file's lines are
+# also in the ~/.ssh/known_hosts of the iac image, of KubeCoder's
+# environments and of the workstation: for any other name, ssh doesn't
+# ask this CA there. A new host whose name the pattern doesn't match
+# has to be added to it.
 # See AnsibleSpecs slices/ssh-host-ca.md.
 @cert-authority * ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPr0uj0iU/LAoFwB9HUmFiPC+5qsXdPRVHFn6nIf9EPm homelab-ssh-host-ca
+@cert-authority pve,pve1,pve2,srv*,wrk*,*.home ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAHXAEmJ1PkBIRcgnV1G5efldOTAovJWFDQPao6DBDrX homelab-ssh-host-ca

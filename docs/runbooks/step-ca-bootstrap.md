@@ -445,12 +445,11 @@ Add a top-level `ssh` block pointing at the mounted host CA key
 
 The `ansible-jwk` provisioner already carries `enableSSHCA: true`
 and an empty `"options.ssh": {}` (no policy = allow-all on
-principals). Leave the SSH policy empty — the slice's whole point is
-that adding a VM needs no committed-file change, and ssh's own
-principal-vs-connect-target check is what actually scopes a forged
-cert: the `@cert-authority` line only lives in Ansible's
-known_hosts, Ansible only connects to homelab hostnames, so a cert
-with a non-homelab principal is unusable against this trust scope.
+principals). Leave the SSH policy empty, so that adding a VM needs no
+change here. What scopes a forged cert is on the client's side: the
+`@cert-authority` line names the homelab's hosts alone, so for any
+other name no client asks this CA, and for those names the cert has to
+carry the one that was asked for as a principal.
 
 Add SSH host durations to the provisioner's `claims`:
 
@@ -512,11 +511,15 @@ verifiable. Put `ssh_host_ca.pub`'s contents into
 `ansible/files/known_hosts.d/homelab`:
 
 ```
-@cert-authority * <contents of ssh_host_ca.pub>
+@cert-authority pve,pve1,pve2,srv*,wrk*,*.home <contents of ssh_host_ca.pub>
 ```
 
-The `*` host pattern is intentional — scoping is enforced by the
-certificate's own principals, not the known_hosts pattern. This file,
+The pattern names the homelab's hosts and not `*`, because the line is
+also in the `~/.ssh/known_hosts` of the `iac` image, of KubeCoder's
+environments and of the workstation
+([`ssh-host-ca-rotation.md`](ssh-host-ca-rotation.md#where-the-trust-line-lives)),
+where a `*` would let this CA vouch for any SSH server. A new host
+whose name the pattern doesn't match has to be added to it. This file,
 plus the `ansible.cfg` and per-host playbook changes, is the
 ssh-host-ca "switch" commit; the `step_ca` role's files from steps 2
 and 3 go in with it.
