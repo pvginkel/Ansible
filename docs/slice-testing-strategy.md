@@ -59,9 +59,9 @@ These need no operator gate and are worth running when the slice touched somethi
 - `ansible -m setup` / ad-hoc read-only modules against an affected host.
 - `ansible-playbook --check --diff` **only** where the role itself has no side effects. If you are
   not certain, do not run it — hand it over instead.
-- `terraform state list` / `show` — state reads work from this pod. `plan` does not: the Proxmox
-  credentials are not here, so it fails on missing variables. Do not report that failure as a
-  finding; it is the environment, not the slice.
+- `terraform state list` / `show` and `terraform plan` — both work from this pod:
+  `cd terraform/prd && cexec iac terraform init -input=false && cexec iac terraform plan`. The
+  credentials are in the environment already ([live-infra-access.md](live-infra-access.md)).
 - SSH read-only inspection on managed hosts (`qm config`, `lsblk`, file reads).
 - **OpenBao role scripts against a throwaway dev server.** `bao` lives in the `iac` sidecar and
   `curl`/`jq` only in the dev container, but both share the pod's network namespace, so
