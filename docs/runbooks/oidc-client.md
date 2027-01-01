@@ -37,25 +37,42 @@ Context:
   ([`design.md`](../../../AnsibleSpecs/secret-rotation/design.md)). Its leaves and markers:
   [`catalog.md`](../../../AnsibleSpecs/secret-rotation/catalog.md).
 
-**Every commit is planned before it lands.** A stage that tracks `main` applies whatever reaches
-it, so a commit that touches an app's clients goes to a topic branch first. It reaches `main` only
-after a plan Job has read it at its SHA, for each stage it touches
+**A commit that changes Terraform is planned before it lands.** A stage that tracks `main` applies
+whatever reaches it. So a commit that changes anything under `[<path>/]terraform/`, or a
+`[<path>/]config/<stage>/*.tfvars`, goes to a topic branch first. It reaches `main` only after a
+plan Job has read it at its SHA, for each stage it touches
 ([`argocd.md`](argocd.md#planning-a-stages-terraform-as-its-hook-applies-it)). Fixes land the same
-way. In an app's own deploy repo the app's directory is the whole repo, so every commit there, a
-README's included, lands this way, its plan Job with `APP_PATH` empty. Two kinds of commit alone
-skip the plan Job, in an app's own deploy repo and in a monorepo's app directory alike. The first is
-CI's image pins: a `ci: image pins from <job> #<n>` commit, which JenkinsPipelineUtils'
-`cicd.writeVersionPins` writes, and a plain `git revert` of one reach `main` with none, a failed
-roll's revert at once, because they change only image tags in `[<path>/]config/<stage>/values.yaml`
-and the hook's Terraform reads only `[<path>/]terraform/` and `[<path>/]config/<stage>/*.tfvars`. The
-second is SecretRotator's `rotate <keeper> (secret-rotator)`, which changes
-`[<path>/]config/<stage>/rotation.tfvars` alone, to have the hook make that keeper's secret anew. A
-pin written by hand, and every other commit, is planned. A stage that follows a
-`prd` branch applies a commit only at the promotion that carries it, and is planned at the
-commit's SHA before `main` takes it, beside the stage that tracks `main`
-([§ A stage that follows `prd`](#a-stage-that-follows-prd)). Starting the plan Job is a
-write, like every push, sync and OpenBao write here: the operator runs it, or says Claude may ([`argocd.md`](argocd.md#conventions)). `$KC` below is that page's
-shorthand for the prd-write kubeconfig.
+way. In an app's own deploy repo the app's directory is the whole repo, so its plan Job runs with
+`APP_PATH` empty. One kind of these commits skips the plan Job: SecretRotator's
+`rotate <keeper> (secret-rotator)`, which changes `[<path>/]config/<stage>/rotation.tfvars` alone,
+to have the hook make that keeper's secret anew.
+
+A stage that follows a `prd` branch applies a commit only at the promotion that carries it, and is
+planned at the commit's SHA before `main` takes it, beside the stage that tracks `main`
+([§ A stage that follows `prd`](#a-stage-that-follows-prd)). Starting the plan Job is a write, like
+every push, sync and OpenBao write here: the operator runs it, or says Claude may
+([`argocd.md`](argocd.md#conventions)). `$KC` below is that page's shorthand for the prd-write
+kubeconfig.
+
+**Every other commit reaches `main` with no plan Job**, in an app's own deploy repo and in a
+monorepo's app directory alike, because the hook's Terraform reads those files alone. So a change to
+the chart, to a stage's `values.yaml`, to a test or to a README needs none. Nor does an image pin,
+whether CI's `ci: image pins from <job> #<n>`, which JenkinsPipelineUtils' `cicd.writeVersionPins`
+writes, or one written by hand, nor a revert of any of these, a failed roll's at once. Before the
+push, in the deploy repo:
+
+```sh
+git fetch -q origin && git diff --name-only --no-renames origin/main...HEAD -- ':(glob)**/terraform/**' ':(glob)**/config/*/*.tfvars'
+```
+
+**Reading:** no line: push to `main`. Any line: the push carries Terraform, so it goes through the
+plan Job, whatever else is in it.
+
+**While an app's clients are still being taken over, every commit is planned before it lands**, a
+chart's and a README's included. That is from the import commit of
+[§ Adopting an existing client](#adopting-an-existing-client) until each of the app's stages has
+applied the adoption's last commit. Only CI's image pins, a plain `git revert` of one, and
+SecretRotator's rotation commits skip the plan Job there.
 
 ## The convention
 
@@ -582,9 +599,9 @@ Afterwards the namespace held `keycloak-client`, with no owner, and no `pgadmin-
 
 ## A change to an adopted client
 
-A change to the client, its roles, mappers or grants is a commit to the call, planned at its SHA
-on a topic branch before `main` takes it, as every commit is. FieldnotesApp's web origins losing
-their trailing slash, FieldnotesDeploy `ccbfb29`, planned
+A change to the client, its roles, mappers or grants is a commit to the call, planned at its SHA on
+a topic branch before `main` takes it, as every commit that changes Terraform is. FieldnotesApp's
+web origins losing their trailing slash, FieldnotesDeploy `ccbfb29`, planned
 `module.keycloak_client.keycloak_openid_client.this: update` alone, its diff `web_origins` alone.
 With no keeper changed the secret is not regenerated, so the Secret and the app's pods are left
 alone.

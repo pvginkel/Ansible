@@ -312,16 +312,13 @@ cexec iac tests/terraform-test.py; git checkout -q config/dev/rotation.tfvars &&
 ```
 
 **Reading:** both runs print `ok: prd plans …`, `ok: dev plans …` and no `FAIL:` line, and `git
-status` names the test alone. Commit it on a topic branch and push that. Every push to `main` makes
-Pilot dev sync and its hook apply, a test's too, so a plan Job reads the commit first, at its SHA
-and for each stage ([`argocd.md`](argocd.md#planning-a-stages-terraform-as-its-hook-applies-it)):
-`REPO=PilotDeploy`, `APP_PATH` empty, `STAGE=dev` with `NS=pilot-dev`, then `STAGE=prd` with
-`NS=pilot-prd`.
+status` names the test alone. Commit it and push it to `main`: a commit that changes no Terraform
+and no `.tfvars` lands with no plan Job
+([`oidc-client.md`](oidc-client.md#add-an-oidc-client-to-an-app)). Follow it with
+`track_build.py --deploy PilotDeploy main <sha>`.
 
-**Reading:** `presync: the plan carries no changes` for dev. For prd, no change that `main` doesn't
-have already. Then fast-forward `main` to the commit, push, delete the branch, and follow it with
-`track_build.py --deploy PilotDeploy main <sha>`. The sync's apply changes nothing, and no pod
-restarts.
+**Reading:** Pilot dev syncs and its hook applies, as at every push to `main`. The apply changes
+nothing, and no pod restarts.
 
 ### 3. Production's four go back to their interval
 
