@@ -571,37 +571,28 @@ after section 6.
 
 ## 4. The SSH host CA
 
-**Waits on** nothing. Agents run [`ssh-host-ca-rotation.md`](ssh-host-ca-rotation.md) from its step
-3 on. Its steps 1 and 2 are done:
+**Waits on** the day: what is left is step 6 of [`ssh-host-ca-rotation.md`](ssh-host-ca-rotation.md),
+the old line's removal, not before 2027-01-06 13:40 CET. Steps 1 to 5 are done:
 
-- **Step 1,** 2026-12-31: the new key and its passphrase are on Ansible's branch
-  `ssh-host-ca-new-key`, and RoboForm has both.
-- **Step 2,** 2027-01-01: `main` and the `iac` image have both lines, and so has every environment
-  that ran then and whose checkout could be pulled. What was left: the operator's machines, and the
-  environments whose checkout has work in it or that were stopped.
-
-Read the branch first:
-
-```sh
-cd /work/Ansible && git fetch -q && git log -1 --stat --format='%h %cs %s' origin/ssh-host-ca-new-key
-```
-
-**Reading:** `step_ca: the next SSH host CA key, not in use yet`, with the three
-`ssh_host_ca_*` files and no other.
+- **Step 1,** 2026-12-31: the new key and its passphrase, which RoboForm has too.
+- **Step 2,** 2027-01-01: `main`, the `iac` image, the operator's machines and every environment that
+  ran then have both lines, but for one in the middle of a slice's run.
+- **Step 3,** 2027-01-01 13:37 CET, 12:37 UTC: step-ca publishes the new key alone. The five days
+  count from here.
+- **Steps 4 and 5,** the same day: each of the 13 hosts, srvk8sdev among them, serves a certificate
+  that the new key signed, valid to 2027-02-17.
 
 What this moment adds to that runbook:
 
 **Where it runs.** In this environment instead of `wrkdev`: `/work/Ansible` for `~/source/Ansible`,
-`cexec iac poetry run …` for `poetry run …`, and the helper `k` for `kubectl`. Every block of steps
-3 to 5 starts in `/work/Ansible/ansible`, which a new shell has to enter again. There is no Docker
-here, so the check of the image is
+and `cexec iac poetry run …` for `poetry run …`. There is no Docker here, so the check of the image is
 
 ```sh
 cd /work/Ansible && . scripts/rotator-agent.sh
 srviac 'grep -c "homelab-ssh-host-ca$" /root/.ssh/known_hosts'
 ```
 
-The other running environments with an Ansible checkout, of both stages, for steps 2 and 6:
+The other running environments with an Ansible checkout, of both stages:
 
 ```sh
 cd /work/Ansible && . scripts/rotator-agent.sh
@@ -609,8 +600,8 @@ for ns in kubecoder-prd kubecoder-dev; do for p in $(k -n $ns get pods -l app.ku
   k -n $ns exec "$p" -c dev -- bash -c '[ -d /work/Ansible ] || exit 0; cd /work/Ansible && git pull -q --ff-only; ./scripts/kubecoder-keys.sh; echo "$HOSTNAME $(grep -c "homelab-ssh-host-ca$" ~/.ssh/known_hosts)"'; done; done
 ```
 
-**Reading:** each environment that has the checkout ends on `2` in step 2, and on `1` in step 6. A
-`git pull` that fails is a checkout with work in it: leave it, and tell that environment's session.
+**Reading:** each environment that has the checkout ends on `1`. A `git pull` that fails is a checkout
+with work in it: leave it, and tell that environment's session.
 
 One that is stopped isn't reached. Its start runs the script, but pulls no checkout that is there,
 so it comes back with the lines of its old one. Each of these needs `git pull` and
@@ -624,10 +615,9 @@ for ns in kubecoder-prd kubecoder-dev; do comm -23 \
   <(k -n $ns get pods -l app.kubernetes.io/managed-by=kubecoder -o name | cut -d/ -f2 | sort); done | grep -- -ansible-
 ```
 
-**The operator's,** in step 2 and again in step 6: the line by hand on each machine they connect from
-that has it, and `git pull` and the same script on `wrkdev`. They report the count. `wrkdev` had no
-such line on 2026-12-31, and the operator hardly uses it any more, so they may leave it out. Ask for
-it once step 2 is pushed and the image is built, and stop there: step 3 waits for the answer.
+**The operator's:** the old line by hand out of each machine they connect from, and `git pull` and the
+same script on `wrkdev`. They report the count, `1`. All four of their machines had both lines on
+2027-01-01.
 
 The last check of step 6, a connection to an environment, is made from here and not from the
 workstation:
@@ -639,37 +629,23 @@ ssh -o BatchMode=yes -o StrictHostKeyChecking=yes ubuntu@$KUBECODER_ENVIRONMENT_
 **Reading:** `Permission denied (publickey)`. ssh says that only after it has accepted the host key.
 `Host key verification failed` is the fault to look for.
 
-**The narrowed pattern.** The old line matches every host name, `*`. The line lives in
-`~/.ssh/known_hosts` of the `iac` image, of KubeCoder's environments and of the workstation too, so
-whoever has the CA's key can pose there as any SSH server, until step 6 takes the old line out. The
-new line names the homelab's hosts alone, since 2027-01-01. To see whom it covers:
+**The narrowed pattern.** The old line matches every host name, `*`, so until it is gone whoever has
+the old key can pose as any SSH server in the four places. The new line names the homelab's hosts
+alone. An environment is then trusted by its full name, `<env-id>.home`, and no longer by its short
+one.
 
-```sh
-cd /work/Ansible && tail -n 1 ansible/files/known_hosts.d/homelab >/dev/shm/kh
-for h in $(cd ansible && cexec iac poetry run ansible managed --list-hosts 2>/dev/null | tail -n +2) "$KUBECODER_ENVIRONMENT_ID.home" github.com; do
-  echo "$h $(ssh-keygen -F "$h" -f /dev/shm/kh | grep -c CA)"; done
-```
-
-**Reading:** `1` for each host and for this environment, `0` for `github.com`. A host with `0` needs
-its name in the line, before step 3. An environment is trusted by its full name, `<env-id>.home`, and
-once the old line is gone no longer by its short one.
-
-**The old line goes** in step 6 of that runbook, five days after its step 3 and not before. **Can't
-be undone, the operator is asked first:** a host whose certificate the old key signed is refused
-from then on. srvk8sdev is one while it stays off, and comes back by
-`playbooks/reissue-host-cert.yml`. The two old entries in RoboForm are **the operator's**: after
-step 5 they delete them and take `(new)` off the others.
-
-**A clone that fails shows no token:** done on 2027-01-01, and V10 of slice 050 is settled with it.
+**Can't be undone, the operator is asked first:** once the old line is gone, a host or environment
+whose certificate the old key signed is refused. An environment that runs gets a new certificate by
+itself within those five days. The two old entries in RoboForm are **the operator's**: they delete
+them and take `(new)` off the others.
 
 **Settles**, in AnsibleSpecs
 `slices/completed/050_secrets_remediation_step_ca_newsfilter_iac_agent/verification.json`:
 
-- V04, after step 5: step-ca publishes the new key alone, and each host serves a certificate that it
-  signed.
-- V06, its half about the restart: step 3's run reports `changed` on `Restart step-ca on its changed
-  material`. Its other half, a missing namespace, waits for a bring-up of the cluster.
 - V05, after step 6: none of the four places has the old key.
+
+V04, V10 and V06's half about the restart are settled. V06's other half, a missing namespace, waits for
+a bring-up of the cluster.
 
 ## 5. The counts and lists, and the seed kept still
 
