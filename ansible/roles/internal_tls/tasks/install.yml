@@ -1,6 +1,6 @@
 ---
 # step-cli is not in the Ubuntu/Debian archives — it comes from
-# Smallstep's own apt repository. All three tasks are idempotent, so
+# Smallstep's own apt repository. Every task is idempotent, so
 # re-inclusion of the role on an already-converged host is a fast no-op.
 
 - name: Ensure the apt keyring directory exists
@@ -30,10 +30,26 @@
     enabled: true
     state: present
 
+# The apt refresh fails when any one of the host's sources fails, its
+# own included. So only a host that still has to install step-cli
+# refreshes: one that has it renews its certificate whatever its apt
+# sources do.
+- name: Check whether step-cli is installed
+  ansible.builtin.command:
+    argv:
+      - dpkg-query
+      - --show
+      - --showformat=${db:Status-Status}
+      - step-cli
+  register: _internal_tls_step_cli
+  changed_when: false
+  failed_when: _internal_tls_step_cli.rc not in [0, 1]
+  check_mode: false
+
 - name: Install step-cli
   ansible.builtin.apt:
     name: step-cli
     state: present
-    update_cache: true
+    update_cache: "{{ _internal_tls_step_cli.stdout != 'installed' }}"
   environment:
     NEEDRESTART_MODE: a

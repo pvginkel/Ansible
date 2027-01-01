@@ -23,7 +23,9 @@ It needs no per-inclusion vars: principals and paths are derived from
 
 1. **Install** — adds Smallstep's apt repository and installs
    `step-cli` (a verbatim parallel of `internal_tls`'s install step;
-   each role owns its dependency).
+   each role owns its dependency). Only a host without `step-cli`
+   refreshes apt, so a source that doesn't answer costs no other host
+   its renewal.
 2. **Check** — `ssh-keygen -L` against the existing certificate; the
    role re-signs when the certificate is missing or within
    `ssh_host_cert_renewal_threshold_days` of expiry, and is otherwise

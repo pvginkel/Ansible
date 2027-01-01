@@ -68,7 +68,9 @@ role asserts it is defined.
 ## Behaviour
 
 1. **Install** — adds Smallstep's apt repository (signing key +
-   `deb822` source) and installs `step-cli`.
+   `deb822` source) and installs `step-cli`. Only a host without it
+   refreshes apt, so a source that doesn't answer costs no other host
+   its renewal.
 2. **Check** — the role issues when *any* of these is true: the leaf
    is missing; `step certificate needs-renewal` reports it inside the
    renewal threshold; or its DNS SANs differ from

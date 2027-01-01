@@ -3,7 +3,7 @@
 # Smallstep's own apt repository. Deliberately a verbatim parallel of
 # internal_tls/tasks/install.yml: both roles need step-cli, and each
 # owns its dependency end-to-end rather than relying on the other
-# having run. All four tasks are idempotent, so on a host where both
+# having run. Every task is idempotent, so on a host where both
 # roles run the second pass is a fast no-op.
 
 - name: Ensure the apt keyring directory exists
@@ -33,10 +33,26 @@
     enabled: true
     state: present
 
+# The apt refresh fails when any one of the host's sources fails, its
+# own included. So only a host that still has to install step-cli
+# refreshes: one that has it renews its certificate whatever its apt
+# sources do.
+- name: Check whether step-cli is installed
+  ansible.builtin.command:
+    argv:
+      - dpkg-query
+      - --show
+      - --showformat=${db:Status-Status}
+      - step-cli
+  register: _ssh_host_cert_step_cli
+  changed_when: false
+  failed_when: _ssh_host_cert_step_cli.rc not in [0, 1]
+  check_mode: false
+
 - name: Install step-cli
   ansible.builtin.apt:
     name: step-cli
     state: present
-    update_cache: true
+    update_cache: "{{ _ssh_host_cert_step_cli.stdout != 'installed' }}"
   environment:
     NEEDRESTART_MODE: a
