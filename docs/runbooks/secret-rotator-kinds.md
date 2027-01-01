@@ -695,9 +695,9 @@ the old key stops the order.
 with an operator step never runs at night. It runs there, or in a terminal with
 `secret-rotator-run <leaf>`, which has a tmux session of its own ([`openbao.md`](openbao.md) §5), or
 as `rstart` by an agent who leaves the operator's own part to them. These kinds have such plans:
-`manual` and `external`, all of them; `approle`, for `iac-agent` and `openbao-admin`;
-`pve-root-password`, `operator-password` and `step-ca-password`; and `samba-user`, for the personal
-account. Slice 052.
+`random`, for Argo CD's webhook secret, `eso/prd/argocd/prd/webhook`; `manual` and `external`, all of
+them; `approle`, for `iac-agent` and `openbao-admin`; `pve-root-password`, `operator-password` and
+`step-ca-password`; and `samba-user`, for the personal account. Slice 052.
 
 `kinds_enabled` never holds such a plan back: the UI and `secret-rotator run` build and run it from
 the store's entries. Start none before its `plan` reads as below.
@@ -756,7 +756,9 @@ that are due. Slice 045.
   runbook](secret-rotator-pre-go-live.md#3-the-missing-facts-in-the-notes). The prompt of a key
   shows its note.
 - Tell the operator what is coming: the next morning's message names every such key that has no
-  stamp, and that is nearly all of them.
+  stamp and isn't at `never`. That is 60 of the 75, 41 `manual` and 19 `external`, with the stamps
+  that the go-live's section 6 gives. Three of the 41 are the Terraform states' public key, which go
+  once it is out of OpenBao. Each key renewed by hand and stamped since is one fewer.
 
 ### First night
 
@@ -978,9 +980,10 @@ as `openbao-admin` itself, so for that one it takes the operator's recovery keys
 ## `keycloak-client`
 
 The secrets of the Keycloak clients that no app's Terraform owns: Argo CD, KerstDiner, the Argo CD
-hook, the Jenkins pipelines that log in to an app, IoTSupport's admin client, OpenBao's own OIDC
-client, and the two clients the kind itself logs in with. Every 14 days, those two yearly. Keycloak
-makes a new secret, and the tool writes it and restarts what reads it. Slice 047.
+hook, the Jenkins pipelines that log in to an app, IoTSupport's admin client, ElectronicsInventory's
+client on dev, OpenBao's own OIDC client, and the two clients the kind itself logs in with. Every 14
+days, those two yearly. Keycloak makes a new secret, and the tool writes it and restarts what reads
+it. Slice 047.
 
 **Ends:** the client's old secret, at the moment Keycloak makes the new one. The consumer fails its
 Keycloak calls from then until its restart, and that step has no undo.
@@ -1050,7 +1053,7 @@ leaves](secret-rotator-go-live.md#the-annotations-of-the-new-leaves).
 cd /work/Ansible && . scripts/rotator-agent.sh
 iacsh <<'EOF'
 for l in eso/prd/{argocd,kerstdiner}/prd/oidc eso/dev/electronics-inventory/dev/oidc eso/prd/argocd-hooks/keycloak/homelab \
-    jenkins/{iotsupport,intercom,recipe-import}-pipeline-oidc jenkins/keycloak-{da-admin,iotsupport-admin} \
+    jenkins/{iotsupport,intercom,recipe-import}-pipeline-oidc jenkins/keycloak-iotsupport-admin \
     rotator/keycloak-client/{homelab,homelab-dev} rotator/oidc-auth-client; do
   secret-rotator plan $l | awk '/^[^ ]/ {print} /^  [^ ]/ {p = /keycloak-client plan of|: blocked: |in flight: |cannot be read/} p && !/^      [A-Z]/'; done
 EOF
@@ -1070,7 +1073,6 @@ EOF
 - The others: nothing. A pipeline reads its secret at build time. `electronics-inventory/dev` is a
   KV write, which the dev cluster takes when it next boots. Its Keycloak, `keycloak-dev`, runs on
   prd.
-- `error: no leaf jenkins/keycloak-da-admin`: that leaf is to be deleted, and is gone.
 
 **Settles:** this kind's part of slice 047's V18, each wave-1 leaf's plan read against the live
 store. It closes with the last of `keycloak-client`, `cnpg-role`, `jenkins-token`,
@@ -1130,8 +1132,9 @@ app notices.
 
 ### First night
 
-- Every key at 14 days is due at once. They are ten while `jenkins/keycloak-da-admin` exists, just
-  the cap, so the first pass takes one night, and any other key due that night waits for the next.
+- Every key at 14 days is due at once. They are nine, and the cap is 10, so the first pass takes one
+  night. One other plan that is due that night still fits, and the rest wait for the next. The kind's
+  own two logins are stamped, so they aren't among the nine.
 - Argo CD's server and KerstDiner restart, and nobody can sign in to them from the regenerate until
   then. OpenBao's OIDC login fails until `keycloak.openbao_oidc_config`.
 - A hook of Argo CD that runs between the regenerate and the sync of `argocd-hook-credentials` fails
@@ -2724,7 +2727,7 @@ backup tokens and Keycloak client secrets. OpenBao holds a marker for each,
 keeper to the app's `config/<stage>/rotation.tfvars` on its deploy repo's `main`, waits for the sync
 whose hook mints the credential again, proves that the Secret changed, and restarts every workload
 that reads it. It runs at night, every 14 days per marker, but for the markers that the seed holds
-at `never`. It restarts one or two apps a night, and nothing of KubeCoder. Slice 048.
+at `never`. It restarts two apps a night at most, and nothing of KubeCoder. Slice 048.
 
 It waits for slice 078, the rotation of a stage that reaches production only by a promotion. Until
 then the kind refuses an Application that follows another branch than `main`, as `kubecoder-prd` and
@@ -2769,8 +2772,8 @@ token's page. For `NOT FINISHED` or `REFUSED`:
 
 ### Plan and check
 
-The markers, twenty, in the order of the stagger below. The blocks of this section read them from
-this table, into `rows`:
+The seed has 28 markers. Twenty-three get a night, in the order of the stagger below. The blocks of
+this section read them from this table, into `rows`:
 
 | Leaf under `rotator/terraform/` | Key | Repo | Path | Secret | Restarts |
 | --- | --- | --- | --- | --- | --- |
@@ -2779,8 +2782,10 @@ this table, into `rows`:
 | `keycloak-dev/db` | `password` | HomelabAppsDeploy | `keycloak` | `keycloak-db` | `keycloak-dev/deployment/keycloak` |
 | `guacamole-prd/db` | `password` | HomelabAppsDeploy | `guacamole` | `guacamole-db` | `guacamole-prd/deployment/guacamole` |
 | `keycloak-prd/db` | `password` | HomelabAppsDeploy | `keycloak` | `keycloak-db` | `keycloak-prd/deployment/keycloak` |
+| `3dhouse-prd/db` | `password` | 3DHouseDeploy | `""` | `3dhouse-db` | `3dhouse-prd/deployment/3dhouse` |
 | `electronics-inventory-prd/s3` | `access_key` | ElectronicsInventoryDeploy | `""` | `s3-credentials` | `electronics-inventory-prd/deployment/electronics-inventory` |
 | `iot-prd/s3` | `access_key` | IotDeploy | `""` | `s3-credentials` | `iot-prd/deployment/iotsupport` |
+| `3dhouse-prd/s3` | `access_key` | 3DHouseDeploy | `""` | `s3-credentials` | `3dhouse-prd/deployment/3dhouse` |
 | `storage-prd/backup_reader` | `access_key` | HomelabAppsDeploy | `storage` | `backup-reader-credentials` | none: the CronJob `s3-mirror` reads it |
 | `youtrack-prd/backups` | `token` | HomelabAppsDeploy | `youtrack` | `youtrack-backup-upload` | none: the CronJob `youtrack-backup` reads it |
 | `postgres-pas-prd/backups` | `token` | HomelabAppsDeploy | `postgres-pas` | `postgres-backup-upload` | none: the CronJob `postgres-backup` reads it |
@@ -2791,17 +2796,35 @@ this table, into `rows`:
 | `fieldnotes-prd/keycloak_client` | `client_secret` | FieldnotesDeploy | `""` | `keycloak-client` | `fieldnotes-prd/deployment/fieldnotes` |
 | `zigbee2mqtt-prd/keycloak_client` | `client_secret` | Zigbee2mqttDeploy | `""` | `keycloak-client` | `zigbee2mqtt-prd/deployment/zigbee-control` |
 | `iot-prd/keycloak_client_admin` | `client_secret` | IotDeploy | `""` | `keycloak-client-admin` | `iot-prd/deployment/iotsupport` |
-| `pilot-dev/keycloak_client` | `client_secret` | PilotDeploy | `""` | `keycloak-client` | `pilot-dev/deployment/pilot` |
-| `pilot-dev/keycloak_client_service` | `client_secret` | PilotDeploy | `""` | `keycloak-client-service` | `pilot-dev/deployment/pilot` |
 | `grafana-prd/keycloak_client` | `client_secret` | PlatformAddOnsDeploy | `grafana` | `keycloak-client` | `grafana-prd/deployment/grafana` |
+| `3dhouse-prd/keycloak_client` | `client_secret` | 3DHouseDeploy | `""` | `keycloak-client` | `3dhouse-prd/deployment/3dhouse` |
+| `filexfer-prd/keycloak_client` | `client_secret` | HomelabAppsDeploy | `filexfer` | `keycloak-client` | `filexfer-prd/deployment/filebrowser` |
+| `recipe-import-prd/keycloak_client` | `client_secret` | RecipeImportDeploy | `""` | `keycloak-client` | `recipe-import-prd/deployment/recipe-import` |
 
-- They are five Postgres roles' passwords, three S3 keys, two backup tokens and ten Keycloak client
-  secrets. `keycloak_client_admin` is IoTSupport's admin client, `keycloak_client_service` is Pilot
-  dev's service client.
+- They are six Postgres roles' passwords, four S3 keys, two backup tokens and eleven Keycloak client
+  secrets. `keycloak_client_admin` is IoTSupport's admin client.
 - **Path** is the app's directory in the repo, `""` for its root. The keeper file is
-  `config/<stage>/rotation.tfvars` in it: fourteen files, one per Application, in eight repos.
+  `config/<stage>/rotation.tfvars` in it: sixteen files, one per Application, in nine repos.
 - **Secret** is in the namespace named after the Application.
-- **Restarts** are the workloads that read the Secret, as read between 2026-10-10 and 2026-11-27.
+- **Restarts** are the workloads that read the Secret, as read on 2027-01-01. The CronJob
+  `iotsupport-rotation-cronjob` reads IoTSupport's four Secrets too, and takes a new value at its
+  next run.
+
+**Five more stand at `never`.** They get no night and no stamp, since a stamp would show a rotation
+that never was. So they are not in the table above, and no block below stamps them:
+
+| Leaf under `rotator/terraform/` | Repo | Secret | Restarts | At `never` until |
+| --- | --- | --- | --- | --- |
+| `3dhouse-prd/readonly` | 3DHouseDeploy | `3dhouse-db-readonly` | none | the kind also writes the copy of the password in KubeCoder's prd catalog |
+| `iot-prd/readonly` | IotDeploy | `iotsupport-db-readonly` | none | the same |
+| `pilot-dev/keycloak_client` | PilotDeploy | `keycloak-client` | `pilot-dev/deployment/pilot` and `pilot-core` | a time is set at which Pilot dev is quiet |
+| `pilot-dev/keycloak_client_projects` | PilotDeploy | `keycloak-client-projects` | `pilot-dev/deployment/pilot` and `pilot-core` | the same |
+| `pilot-dev/keycloak_client_service` | PilotDeploy | `keycloak-client-service` | `pilot-dev/deployment/pilot` and `pilot-tools` | the same |
+
+Each is run by hand alone. The two `readonly` go with the steps in the seed's note of the catalog's
+copy, `3dhouse-prd-db-readonly-password` or `iotsupport-prd-db-readonly-password`. Pilot dev's three
+are run after the go-live ([Pilot dev's
+five](secret-rotator-post-go-live.md#4-pilot-devs-five-at-a-quiet-moment)).
 
 **The plans**, against the live store:
 
@@ -2811,17 +2834,18 @@ rows=$(sed -n 's/^| `\([^`/]*\)\/\([^`]*\)` | `\([^`]*\)` | \([A-Za-z0-9]*\) | `
 wc -l <<<"$rows"
 leaves=$(awk '{print $1 "/" $2}' <<<"$rows" | xargs)
 iacsh <<EOF
-for l in credentials $leaves; do secret-rotator plan rotator/terraform/\$l; done
+for l in credentials $leaves {3dhouse,iot}-prd/readonly pilot-dev/keycloak_client{,_projects,_service}; do
+  secret-rotator plan rotator/terraform/\$l; done
 EOF
 ```
 
 **Reading.** `cannot be built:`: stop and read it.
 
-- `20`: every row of the table was read.
+- `23`: every row of the first table was read, and none of the second.
 - `rotator/terraform/credentials`: `manual plan of token · due <date>`, 7 days before the token
   ends. Its first step is a `you` line for the `operator.credential`.
-- Each marker: `terraform plan of <key> · due: never rotated`, the description, then its steps, none
-  of them a `you` line, so the nightly run takes the plan:
+- Each marker of the first table: `terraform plan of <key> · due: never rotated`, the description, then
+  its steps, none of them a `you` line, so the nightly run takes the plan:
   - `terraform.marker` (silent);
   - `terraform.commit_keeper`, `commit a new <keeper> keeper to pvginkel/<Repo>`;
   - `argocd.sync`, `sync Argo CD Application <app>`;
@@ -2829,11 +2853,11 @@ EOF
   - `kv.write`, one `k8s.rollout` per restart of the table, and `kv.stamp` (silent).
 
   Where nothing restarts, the `argocd.sync` itself waits for the Application to be Healthy.
-- A marker that the seed holds at `never` reads `never due: rotated by hand only` in place of its
-  due date. No night takes it, and its note in the seed says until when. The stagger below leaves it
-  out, since a stamp would show a rotation that never was. Pilot dev's run by hand later ([Pilot
-  dev's five](secret-rotator-post-go-live.md#4-pilot-devs-five-at-a-quiet-moment)).
-- A restart that the table lacks, or one of the table that the plan lacks, is a workload that has
+- The last five, the markers at `never`: the same steps, under `terraform plan of <key> · never due:
+  rotated by hand only`. No night takes them. Another marker that reads so has gone to `never` in the
+  seed since: take its row out of the first table, or the stagger stamps it. One of the five that
+  reads `due: never rotated` has an interval again: give it a row, or it rotates on the first night.
+- A restart that the tables lack, or one of theirs that the plan lacks, is a workload that has
   started or stopped reading the Secret since: read it.
 
 **Each Application's source.** The commit step first reads the Application, whose hook must apply
@@ -2851,7 +2875,7 @@ awk '!seen[$1]++ {print $1, $4, $5}' <<<"$rows" | while read -r app repo path; d
 done
 ```
 
-**Reading:** fourteen lines `ok <app>`, as on 2026-12-31. `grafana-prd` has several sources: the one
+**Reading:** sixteen lines `ok <app>`, as on 2027-01-01. `grafana-prd` has several sources: the one
 that counts is the one that sets `hook.stage`, as the kind reads it. `DIFFERS`: another repo, path
 or branch than the table's fails that marker's commit step with `Argo Application <app>'s hook
 applies …` or `Argo Application <app> tracks …`. Stop and read it.
@@ -2877,7 +2901,7 @@ EOF
 
 **Reading.**
 
-- Fourteen lines, each a repo, the keeper file's directory and `{}`: the file's keepers, none until
+- Sixteen lines, each a repo, the keeper file's directory and `{}`: the file's keepers, none until
   the app's first rotation.
 - `not found`: the file isn't on the repo's `main`, or the token no longer has all repositories,
   since GitHub answers a token that lacks a private one as if the file were not there.
@@ -2896,17 +2920,19 @@ once a keeper is committed nothing brings the old one back.
 
 Read the plans, the sources and the keeper files again. Then stagger the first nights, on the day of
 the commit and before it (slice 048's ruling F5). A marker without a stamp is due at once, so all
-twenty would rotate on the kind's first night, and again every 14 days: twenty commits, and eleven
-apps restarted in one night. Each marker is stamped as if it had rotated 14 days before its own
-first night, one night apart, in the order of the table: the Postgres roles, the S3 keys, the backup
-tokens, then the Keycloak client secrets, with `keycloak-dev` two nights before `keycloak-prd`.
+twenty-three would rotate on the kind's first three nights, and again every 14 days: ten commits a
+night, the cap, and one app restarted up to four times in it. Each marker is stamped as if it had
+rotated 14 days before its own first night, one night apart, in the order of the table: the Postgres
+roles, the S3 keys, the backup tokens, then the Keycloak client secrets, with `keycloak-dev` two
+nights before `keycloak-prd`.
 
-Twenty markers don't fit in fourteen nights, so the last six share the first six, each with another
-app's credential: FieldnotesApp's with ElectronicsInventory's database password, ZigbeeControl's
-with IoTSupport's, IoTSupport's admin client's with `keycloak-dev`'s, Pilot dev's sign-in client's
-with Guacamole's, its service client's with `keycloak-prd`'s, and Grafana's with
-ElectronicsInventory's S3 key. A rotation stamps the night it runs, so the interval keeps them
-apart.
+Twenty-three markers don't fit in fourteen nights, so the last nine share the first nine, each with
+another app's credential. They are all Keycloak client secrets: DHCPApp's shares the night of
+ElectronicsInventory's database password, ElectronicsInventory's that of IoTSupport's,
+FieldnotesApp's that of `keycloak-dev`'s, ZigbeeControl's that of Guacamole's, IoTSupport's admin
+client's that of `keycloak-prd`'s, and Grafana's that of 3DHouse's. Then 3DHouse's shares the night
+of ElectronicsInventory's S3 key, FileXfer's that of IoTSupport's, and RecipeImportServer's that of
+3DHouse's. A rotation stamps the night it runs, so the interval keeps them apart.
 
 `first` is the date of the kind's first night: the one after the commit, whose build and image
 rebuild finish that day.
@@ -2925,12 +2951,12 @@ iacsh <<<"$plans"
 
 **Reading.**
 
-- Twenty lines `rotator/terraform/<leaf>#<key>: rotation stamp <date>, was none`: the first dated 14
-  days before `first`, each next one a day later, and the last six dated as the first six.
+- Twenty-three lines `rotator/terraform/<leaf>#<key>: rotation stamp <date>, was none`: the first dated
+  14 days before `first`, each next one a day later, and the last nine dated as the first nine.
   `--rotated-at` takes no date after today, so `first` is at most a day out. An `error:` line wrote
   nothing for that marker: section 6 of the go-live makes its leaf and key.
-- Twenty lines `terraform plan of <key> · due <date>`, from `first` to 13 days after it, in the same
-  order, the last six due on `first` and the five nights after it.
+- Twenty-three lines `terraform plan of <key> · due <date>`, from `first` to 13 days after it, in the
+  same order, the last nine due on `first` and the eight nights after it.
 
 Then commit `terraform` into `kinds_enabled`, alone. If the night of `first` still ran an earlier
 commit, by the console's first line, it ran without the kind: stamp again before the next night,
@@ -2938,8 +2964,10 @@ with that night as `first`. The lines then read `was <date>`.
 
 ### First night
 
-- One marker rotates a night, two on each of the first six nights and on each fourteenth night after
+- One marker rotates a night, two on each of the first nine nights and on each fourteenth night after
   one of them. Then each one 14 days after its rotation.
+- The cap of 10 rotations a night holds for all kinds together. A marker past it reads `not started:
+  past the cap of 10`, rotates the next night, and keeps that day from then on.
 - The commit, `rotate <keeper> (secret-rotator)`, starts the Application's auto-sync. Where no sync
   of it has started within a minute, the step requests one itself, of the head of `main`. It waits
   15 minutes at most.

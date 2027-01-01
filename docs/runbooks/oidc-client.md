@@ -162,8 +162,10 @@ held there:
 
 - `jenkins`' in Jenkins' own settings, `youtrack`'s in YouTrack Hub and `kubecoder-mcp`'s in
   claude.ai's connector;
-- `iotsupport-pipeline`'s in OpenBao, `jenkins/iotsupport-pipeline-oidc`, for Jenkins, where its
-  `keycloak-client` seed entry stays;
+- `iotsupport-pipeline`'s, `intercom-pipeline`'s and `recipe-import-pipeline`'s in OpenBao,
+  `jenkins/iotsupport-pipeline-oidc`, `jenkins/intercom-pipeline-oidc` and
+  `jenkins/recipe-import-pipeline-oidc`, for Jenkins, where each one's `keycloak-client` seed entry
+  stays;
 - `iotsupport-agent`'s, a new client of IotDeploy's, in KubeCoder's secret catalog,
   `eso/prd/kubecoder/prd/catalog`, keys `iotsupport-agent-client-id` and
   `iotsupport-agent-client-secret`, for agents in KubeCoder sessions; no environment takes them by
@@ -603,31 +605,43 @@ clients gained the four and `display.on.consent.screen` at `"false"`.
 A rotation is a keeper commit, the `terraform` kind's (secret-rotation R163).
 
 - `[<app>/]config/<stage>/rotation.tfvars` maps the keeper, `keycloak_client` for an app's one
-  client and the call's own for a second, as IotDeploy's `keycloak_client_admin` and
-  PilotDeploy's `keycloak_client_service`, to a value. A new value regenerates the secret in the
-  hook's apply, which rewrites the Secret in the same apply. Then the Secret's readers restart. A CronJob that reads it, as IoTSupport's
-  `iotsupport-rotation-cronjob` reads both its Secrets, takes the new secret at its next run. A
-  keeper once set is never removed, because dropping it re-mints the secret too.
+  client and the call's own for a further one, as IotDeploy's `keycloak_client_admin` and
+  PilotDeploy's `keycloak_client_service` and `keycloak_client_projects`, to a value. A new value
+  regenerates the secret in the hook's apply, which rewrites the Secret in the same apply. Then the
+  Secret's readers restart. A CronJob that reads it, as IoTSupport's `iotsupport-rotation-cronjob`
+  reads both its Secrets, takes the new secret at its next run. A keeper once set is never removed,
+  because dropping it re-mints the secret too.
 - Keycloak ends the old secret as it makes the new one, so the app's sign-in fails from the hook's
   apply until its pods restart.
-- Each owned client has a marker in SecretRotator's seed,
+- Each owned client has a marker in SecretRotator's seed, but for those of Pilot's prd stage (below),
   `rotator/terraform/<app>-<stage>/<keeper>`:
-  - key `client_secret`, 14 d, `activate: none`;
+  - key `client_secret`, 14 d, `activate: none`. Pilot dev's three are at `never`;
   - its args: the repo, the app's directory (`""` at a repo's root), the Application, the keeper
     and the Secret.
 
   pgAdmin's is `rotator/terraform/pgadmin-prd/keycloak_client`, and DHCPApp's, at DnsmasqDeploy's
-  root, `rotator/terraform/dnsmasq-prd/keycloak_client`. Pilot's dev stage has two,
-  `rotator/terraform/pilot-dev/keycloak_client` and `…/keycloak_client_service`, which write the
-  Secrets `keycloak-client` and `keycloak-client-service` and restart `deployment/pilot`. The kind's
-  token, `rotator/terraform/credentials`, has all repositories, so a new client's repo needs no
-  change to it (secret-rotation R134).
-- The kind reads the hook's parameters from the Application's `spec.source`, which a multi-source
-  Application lacks. So Grafana's client, behind the multi-source `grafana-prd`, has no marker yet,
-  and rotates by a hand keeper commit.
+  root, `rotator/terraform/dnsmasq-prd/keycloak_client`. Pilot's dev stage has three:
+
+  | Marker under `rotator/terraform/pilot-dev/` | Secret | Restarts |
+  | --- | --- | --- |
+  | `keycloak_client` | `keycloak-client` | `deployment/pilot` and `deployment/pilot-core` |
+  | `keycloak_client_projects` | `keycloak-client-projects` | `deployment/pilot` and `deployment/pilot-core` |
+  | `keycloak_client_service` | `keycloak-client-service` | `deployment/pilot` and `deployment/pilot-tools` |
+
+  No night rotates these three, since Pilot dev is in use day and night. They are run by hand at a quiet
+  moment ([Pilot dev's five](secret-rotator-post-go-live.md#4-pilot-devs-five-at-a-quiet-moment)).
+
+  The kind's token, `rotator/terraform/credentials`, has all repositories, so a new client's repo
+  needs no change to it (secret-rotation R134).
+- The kind reads the hook's parameters from the Application's `spec.source`, or from the one source
+  that sets `hook.stage` where the Application has several. So Grafana's client, behind the
+  multi-source `grafana-prd`, has a marker as the others have,
+  `rotator/terraform/grafana-prd/keycloak_client`.
 - The kind refuses an Application that tracks a branch other than `main`. A stage that reaches prd
   only by promotion rotates by a hand keeper commit and a promotion, so Pilot's prd stage has no
-  marker, and its two client secrets rotate that way.
+  marker, and its client secrets rotate that way: three today, in the Secrets `keycloak-client`,
+  `keycloak-client-service` and `keycloak-client-status-matrix`, and a fourth,
+  `keycloak-client-projects`, from its next promotion.
 
 **By hand, until SecretRotator's `terraform` kind is enabled and holds the client's marker.** It
 is the operator's call: nobody makes one unasked.
@@ -639,14 +653,22 @@ is the operator's call: nobody makes one unasked.
    `prd` syncs at the promotion that carries the commit
    ([§ A stage that follows `prd`](#a-stage-that-follows-prd)), its plan read at that SHA first.
 4. Restart the Secret's readers at once: the Deployments the secret-rotation catalog's `terraform`
-   marker table lists for the client's marker, and Grafana's and Pilot prd's, which have none.
-   pgAdmin's, Grafana's and Pilot's:
+   marker table lists for the client's marker, and Pilot prd's, which have none. pgAdmin's, Grafana's
+   and Pilot's:
 
    ```sh
    cexec iac kubectl $KC rollout restart -n pgadmin-prd deployment/pgadmin
    cexec iac kubectl $KC rollout restart -n grafana-prd deployment/grafana
-   cexec iac kubectl $KC rollout restart -n pilot-<stage> deployment/pilot
+   # Pilot's sign-in client and its projects client
+   cexec iac kubectl $KC rollout restart -n pilot-<stage> deployment/pilot deployment/pilot-core
+   # Pilot's service client
+   cexec iac kubectl $KC rollout restart -n pilot-<stage> deployment/pilot deployment/pilot-tools
+   # the client of Pilot's status matrix, on prd alone
+   cexec iac kubectl $KC rollout restart -n pilot-prd deployment/pilot-status-matrix
    ```
+
+   `pilot-core` and `pilot-tools` are on dev alone today. Production gets them with its next
+   promotion, and a rotation there takes one.
 
 5. Run [§ After the sync](#after-the-sync)'s token check.
 

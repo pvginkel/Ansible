@@ -35,7 +35,7 @@ included.
 
 What a night does:
 
-- One marker a night, two on each of the first six nights and on each fourteenth night after one of
+- One marker a night, two on each of the first nine nights and on each fourteenth night after one of
   them, then each one 14 days after its rotation. A plan that fails before its commit is rolled back
   and due again the next night, beside that night's own marker.
 - The commit, `rotate <keeper> (secret-rotator)`, lands on the deploy repo's `main`. Its push starts
@@ -90,7 +90,9 @@ tfwatch() { local app=$1 keeper=$2 repo=$3 file=$4 resource=$5 restart=$6
   srviac "secret-rotator plan rotator/terraform/$app/$keeper" | grep 'plan of'; }
 ```
 
-The lines, in the order of the nights:
+The lines, in the order of the nights. The last nine share the first nine nights. The five markers at
+`never` get no night and have no line here; Pilot dev's three are in [section 2's step
+4](#4-pilot-devs-five-at-a-quiet-moment).
 
 ```sh
 tfwatch electronics-inventory-prd db ElectronicsInventoryDeploy config/prd/rotation.tfvars module.db.random_password.this deployment/electronics-inventory
@@ -98,8 +100,10 @@ tfwatch iot-prd db IotDeploy config/prd/rotation.tfvars module.db.random_passwor
 tfwatch keycloak-dev db HomelabAppsDeploy keycloak/config/dev/rotation.tfvars module.db.random_password.this deployment/keycloak
 tfwatch guacamole-prd db HomelabAppsDeploy guacamole/config/prd/rotation.tfvars module.db.random_password.this deployment/guacamole
 tfwatch keycloak-prd db HomelabAppsDeploy keycloak/config/prd/rotation.tfvars module.db.random_password.this deployment/keycloak
+tfwatch 3dhouse-prd db 3DHouseDeploy config/prd/rotation.tfvars module.db.random_password.this deployment/3dhouse
 tfwatch electronics-inventory-prd s3 ElectronicsInventoryDeploy config/prd/rotation.tfvars module.s3.homelab_s3_storage.this deployment/electronics-inventory
 tfwatch iot-prd s3 IotDeploy config/prd/rotation.tfvars module.s3.homelab_s3_storage.this deployment/iotsupport
+tfwatch 3dhouse-prd s3 3DHouseDeploy config/prd/rotation.tfvars module.s3.homelab_s3_storage.this deployment/3dhouse
 tfwatch storage-prd backup_reader HomelabAppsDeploy storage/config/prd/rotation.tfvars homelab_s3_reader.backup_reader
 tfwatch youtrack-prd backups HomelabAppsDeploy youtrack/config/prd/rotation.tfvars homelab_backup_credential.backups
 tfwatch postgres-pas-prd backups HomelabAppsDeploy postgres-pas/config/prd/rotation.tfvars homelab_backup_credential.backups
@@ -110,9 +114,10 @@ tfwatch electronics-inventory-prd keycloak_client ElectronicsInventoryDeploy con
 tfwatch fieldnotes-prd keycloak_client FieldnotesDeploy config/prd/rotation.tfvars module.keycloak_client.keycloak_openid_client.this deployment/fieldnotes
 tfwatch zigbee2mqtt-prd keycloak_client Zigbee2mqttDeploy config/prd/rotation.tfvars module.keycloak_client.keycloak_openid_client.this deployment/zigbee-control
 tfwatch iot-prd keycloak_client_admin IotDeploy config/prd/rotation.tfvars module.keycloak_client_admin.keycloak_openid_client.this deployment/iotsupport
-tfwatch pilot-dev keycloak_client PilotDeploy config/dev/rotation.tfvars module.keycloak_client.keycloak_openid_client.this deployment/pilot
-tfwatch pilot-dev keycloak_client_service PilotDeploy config/dev/rotation.tfvars module.keycloak_client_service.keycloak_openid_client.this deployment/pilot
 tfwatch grafana-prd keycloak_client PlatformAddOnsDeploy grafana/config/prd/rotation.tfvars module.keycloak_client.keycloak_openid_client.this deployment/grafana
+tfwatch 3dhouse-prd keycloak_client 3DHouseDeploy config/prd/rotation.tfvars module.keycloak_client.keycloak_openid_client.this deployment/3dhouse
+tfwatch filexfer-prd keycloak_client HomelabAppsDeploy filexfer/config/prd/rotation.tfvars module.keycloak_client.keycloak_openid_client.this deployment/filebrowser
+tfwatch recipe-import-prd keycloak_client RecipeImportDeploy config/prd/rotation.tfvars module.keycloak_client.keycloak_openid_client.this deployment/recipe-import
 ```
 
 **Reading,** line by line of the output:
@@ -154,8 +159,8 @@ a run that failed: read its Job's log.
 **Settles:** slice 048's V16, in AnsibleSpecs
 `slices/completed/048_rotation_terraform_kind/verification.json`: the first live rotation of each of
 the slice's ten markers, the five database passwords, the three S3 keys and the two backup tokens.
-They are the first ten nights. Settle it when the tenth has read as above, its CronJob's run
-included.
+3DHouse's two came later and aren't among them. The ten rotate on nights 1 to 5, 7, 8 and 10 to 12.
+Settle it when the twelfth has read as above, its CronJob's run included.
 
 #### How a `terraform` plan fails
 
@@ -173,8 +178,8 @@ included.
   - `Secret <app>/<Secret> did not change: the sync of <sha7> took <keeper> = <value> in
     pvginkel/<Repo> <keeper file>, and its Terraform re-minted nothing`: the `terraform/` beside the
     keeper file's `config/` on `main` does not pass `lookup(var.rotation_epoch, "<keeper>", null)`
-    to the credential's resource, in `main.tf` or, for a Keycloak client of IotDeploy's or
-    PilotDeploy's, `keycloak.tf`.
+    to the credential's resource, in `main.tf` or, for a Keycloak client of IotDeploy's,
+    PilotDeploy's or RecipeImportDeploy's, `keycloak.tf`.
   - A `roll out` that did not come Ready: the workload's pods and events.
 
   Once the cause is gone, take the plan up where it stopped, and answer `r` to retry:
@@ -263,7 +268,7 @@ These entries stand at `interval: never`, and each one's note in SecretRotator's
 | `eso/prd/pilot/dev/kubecoder` | `external` | Pilot dev | stays by hand |
 | `rotator/terraform/pilot-dev/keycloak_client` | `terraform` | Pilot dev, its Core | 14 d |
 | `rotator/terraform/pilot-dev/keycloak_client_projects` | `terraform` | Pilot dev, its Core | 14 d |
-| `rotator/terraform/pilot-dev/keycloak_client_service` | `terraform` | Pilot dev | 14 d |
+| `rotator/terraform/pilot-dev/keycloak_client_service` | `terraform` | Pilot dev, its tools | 14 d |
 
 A restart of a KubeCoder controller restarts the running environments that hold the renewed value.
 
@@ -417,11 +422,17 @@ and the same with `rotator/terraform/pilot-dev/keycloak_client`,
 `rotator/terraform/pilot-dev/keycloak_client_projects` and
 `rotator/terraform/pilot-dev/keycloak_client_service`. Each of the three commits to PilotDeploy's
 `main` and waits for Pilot dev's sync. Read each with `tfwatch` of
-[section 1](#the-first-round-of-terraform). The line it lacks there is this one:
+[section 1](#the-first-round-of-terraform). Their lines are these:
 
 ```sh
+tfwatch pilot-dev keycloak_client PilotDeploy config/dev/rotation.tfvars module.keycloak_client.keycloak_openid_client.this deployment/pilot
 tfwatch pilot-dev keycloak_client_projects PilotDeploy config/dev/rotation.tfvars module.keycloak_client_projects.keycloak_openid_client.this deployment/pilot
+tfwatch pilot-dev keycloak_client_service PilotDeploy config/dev/rotation.tfvars module.keycloak_client_service.keycloak_openid_client.this deployment/pilot
 ```
+
+Two things read otherwise than there. Each restarts a second Deployment, `pilot-core` for the first
+two and `pilot-tools` for the third, whose new pod is in the list of pods. And the last line reads
+`never due: rotated by hand only` in place of a date, while the marker stands at `never`.
 
 A failed one is taken up as [How a `terraform` plan fails](#how-a-terraform-plan-fails) gives.
 

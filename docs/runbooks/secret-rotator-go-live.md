@@ -330,7 +330,10 @@ grep -c ': missing$' /tmp/audit.txt; grep -vE ': (missing|stale: .*)$' /tmp/audi
 - The audit runs to its end and exits 1, which is expected until section 6: no key has its entry yet.
   Each data key reads `<leaf>: rotation_<key>: missing`, the keys of the leaves of sections 1 and 2
   among them. Each old-layout key that starts with `rotation_` reads `<leaf>: rotation_<name>: stale:
-  the leaf has no key '<name>'`, which blocks nothing. The summary line ends `0 key(s) never rotate`.
+  the leaf has no key '<name>'`, which blocks nothing. One line is neither, and is expected until
+  section 6 too: `eso/prd/youtrack/prd/webhook-token: (consumers): an orphan: no ExternalSecret references
+  it or a leaf it is copied into`. Its copies are what is read, and no entry names them as copies yet.
+  The summary line ends `0 key(s) never rotate`.
 - Its login proves the AppRole from srviac's address, and its orphan check proves the ServiceAccount
   token.
 - An error from OpenBao or from the cluster instead of findings: stop and read it.
@@ -516,10 +519,10 @@ and `token`.
 
 The seed is the one SecretRotator's `prd` carries, transcribed from the catalog. Its apply makes each
 seed leaf's custom metadata exactly the layout of design §5: one `rotation_<key>` entry per data key,
-and nothing else. It also creates the 32 marker leaves: `rotator/approle/*` and `rotator/bootstrap/*`,
-six each, and the twenty `rotator/terraform/*` of [`terraform`](secret-rotator-kinds.md#terraform).
+and nothing else. It also creates the 40 marker leaves: `rotator/approle/*` and `rotator/bootstrap/*`,
+six each, and the 28 `rotator/terraform/*` of [`terraform`](secret-rotator-kinds.md#terraform).
 
-The counts of this section are those of the seed at SecretRotator 0b8abcf: 156 leaves, 32 of them
+The counts of this section are those of the seed at SecretRotator 0b8abcf: 174 leaves, 40 of them
 marker leaves. Check that `prd` still carries that seed:
 
 ```sh
@@ -545,7 +548,7 @@ It lists each leaf it would write, then under it one line per write:
 
 - `  create  marker leaf, data key <key>`, on a marker leaf.
 - `  add     rotation_<key>=<json>`, one per data key: the key's `kind`, then its `interval`, `args`,
-  `activate` and `notes` where it has them.
+  `activate`, `expires_at` and `notes` where it has them.
 - `  remove  <name>=<value>`, one per other key the leaf's metadata holds.
 - `  set     max_versions=20  (was <n>)`, on an automatic leaf: one with a key whose kind is neither
   `manual` nor `none`.
@@ -561,22 +564,21 @@ It lists each leaf it would write, then under it one line per write:
   - Every leaf `notes`. A note the seed keeps for a key is now in that key's entry, as `"notes":"…"`.
     The rest go: the "Transcript-migrated" provenance and the sweep's "at slice close" plans, those of
     `eso/prd/filebeat/prd/elastic-credentials` and `eso/prd/iot/prd/elastic-credentials` among them.
-- `set     max_versions=20  (was 0)` on the automatic leaves, the 32 marker leaves among them: the
+- `set     max_versions=20  (was 0)` on the automatic leaves, the 40 marker leaves among them: the
   `rotator/approle/*` markers are `approle`, the `rotator/bootstrap/*` markers `external` and the
   `rotator/terraform/*` markers `terraform`.
 - Each `rotator/terraform/*` marker reads `create  marker leaf, data key <key>`, then `add
   rotation_<key>={"kind":"terraform","interval":"14d","args":{"repo":"pvginkel/<Repo>",
   "path":"<path>","app":"<app>","keeper":"<keeper>","secret":"<app>/<Secret>"},"activate":"none"}`,
   on one line, `<Repo>` and `<path>` those of the kind's table. The apply leaves the markers
-  unstamped: the kind's stagger stamps them. A marker that the seed holds at `never` reads
-  `"interval":"never"`, and its entry ends in `"notes":"…"`.
-- The last line, before the operator's sitting of 2026-12-31, was to read `would patch (dry run;
-  --apply writes) 148 leaf(s), 32 of them new marker leaves; 0 unchanged, 8 absent from the store, 4
-  live leaf(s) not in the seed`: every leaf of the seed's 156 but the eight absent ones, since none
-  holds an entry yet. Six of the eight are stored since: `rotator/keycloak-client/homelab` and
-  `…/homelab-dev`, `rotator/github`, `rotator/youtrack-token/credentials`,
-  `rotator/terraform/credentials` and `rotator/ssh-key/credentials`. Each is one more leaf to patch and
-  one fewer absent.
+  unstamped: the kind's stagger stamps them later. Five read `"interval":"never"` instead, and their
+  entry ends in `"notes":"…"`: `3dhouse-prd/readonly`, `iot-prd/readonly` and the three of `pilot-dev`.
+  The stagger leaves them out.
+- The last line reads `would patch (dry run; --apply writes) 171 leaf(s), 40 of them new marker leaves; 0
+  unchanged, 3 absent from the store, 0 live leaf(s) not in the seed`, on one line: every leaf of the
+  seed's 174 but the three absent ones, since none holds an entry yet. Two things can change it. If the
+  operator has entered their password already, it is 172 to patch and 2 absent. If
+  `jenkins/kubecoder-test-bot` is in the store, 1 live leaf isn't in the seed.
 - `absent from the store` names a seed leaf the store lacks. Three are expected, stored in the dry-run
   week: `eso/prd/infra-statistics/prd/jenkins`, by [`jenkins-token`](secret-rotator-kinds.md#jenkins-token)'s
   preparation, `rotator/oidc-auth-client`, by [`keycloak-client`](secret-rotator-kinds.md#keycloak-client)'s,
@@ -585,9 +587,12 @@ It lists each leaf it would write, then under it one line per write:
   absent, and this section's apply writes its entry. A leaf of sections 1 to 5 among them: finish that
   section first.
 - `not in the seed` names a leaf the seed does not cover. The apply leaves it whole, old keys included,
-  and the audit reports it until the seed covers it ([`openbao.md`](openbao.md#a-new-leaf)). On
-  2026-11-27 the store held four, the last line's: `eso/prd/pilot/dev/kubecoder`,
-  `eso/prd/pilot/dev/sync`, `eso/prd/pilot/prd/kubecoder` and `eso/prd/pilot/prd/sync`.
+  and the audit reports it until the seed covers it ([`openbao.md`](openbao.md#a-new-leaf)). One is
+  expected, if any: `jenkins/kubecoder-test-bot`, the token of the bot that KubeCoder's install test uses,
+  which the operator stores by hand. Leave it: its entry joins the seed after this section, with an apply
+  of its own, and nothing waits for it. Any other is a leaf that somebody added since the counts were
+  made. It waits in the same way, by [the pre-go-live runbook's
+  rule](secret-rotator-pre-go-live.md#the-counts): name it in the report.
 - `no kind in the seed, no entry: <leaf>#<key>` or `named in the seed, not held by the leaf:
   <leaf>#<key>` names a key on which the seed and the leaf disagree: fix the seed first. The first is a
   key the apply writes no entry for, which the audit then reports as `missing`. The second is a seed key
@@ -618,7 +623,7 @@ srviac 'secret-rotator annotate' | tail -n 1
 
 **Reading.**
 
-- `exit 0`, and `patching <n> leaf(s), 32 of them new marker leaves; …`, `<n>` the dry run's count. Then
+- `exit 0`, and `patching <n> leaf(s), 40 of them new marker leaves; …`, `<n>` the dry run's count. Then
   as many `patched <leaf>` or `created and patched <leaf>` lines.
 - The dry run after it reads `would patch (dry run; --apply writes) 0 leaf(s), 0 of them new marker
   leaves; <n> unchanged, …`.

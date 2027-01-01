@@ -899,6 +899,9 @@ dry run and `--apply` print what that is:
   line at every run: five tokens of the notification registrations
   ([`notifications.md`](notifications.md#adding-a-registration),
   step 4) and the `bearer-token` of jenkins-mcp and of trello-mcp.
+  The Terraform states' public key has it too, in three places and
+  as `manual`, until it is out of OpenBao ([the
+  go-live](secret-rotator-go-live.md#6--the-annotations-and-the-first-stamps)).
   Any other key it names needs an entry of its own. That includes
   the key that was the leaf's only one until now: it had no line
   while it was alone.
@@ -910,8 +913,9 @@ dry run and `--apply` print what that is:
   no kind in the seed, no entry: <leaf>#<key>
   ```
 
-  `keycloak-client`, `cnpg-role` and `elastic-user` are bound to
-  named keys, which keep their entries. The other kinds are bound to
+  `keycloak-client`, `cnpg-role`, `elastic-user` and
+  `operator-password` are bound to named keys, which keep their
+  entries. The other kinds are bound to
   one key, and a key takes such a default only while it is the leaf's
   single one without a kind in the seed. A key that had it that way
   loses it as the new one joins: the line names both, the apply
