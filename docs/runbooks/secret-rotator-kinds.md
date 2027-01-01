@@ -1332,8 +1332,10 @@ cd /work/HomelabAppsDeploy && git fetch -q && git switch -q main && git pull -q 
 ```
 
 HomelabAppsDeploy's `README.md` names the branch as one that waits: take that paragraph out, in a commit
-of its own. Follow the push with `track_build.py --deploy HomelabAppsDeploy main <sha>`, `<sha>` the
-merge's and not that commit's. The new pod starts once external-secrets has written the token. Then:
+of its own. Wait for `infra-statistics-prd` as [§ How an agent runs a
+step](secret-rotator-go-live.md#how-an-agent-runs-a-step) has it for an old branch, and follow
+`AaC/HomelabAppsDeploy`, which the push starts, with `track_build.py --hash`. The new pod starts once
+external-secrets has written the token. Then:
 
 ```sh
 cd /work/Ansible && . scripts/rotator-agent.sh

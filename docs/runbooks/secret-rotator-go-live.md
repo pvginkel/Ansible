@@ -108,6 +108,15 @@ bound to srviac's address.
 - **A push that deploys is followed** with `track_build.py`, in the background: `track_build.py
   <job> --hash <sha>` for a build and what it starts, `track_build.py --deploy <Repo> main <sha>` for
   a deploy repo's commit that no build follows.
+- **The merge of an old branch is not followed with `--deploy`.** It compares a merge with the branch
+  too, so it waits for every app that `main` changed since the branch was cut, and exits 7 with `Argo CD
+  had not seen the commit on …`. Wait for the one app, `<sha>` the last commit that was pushed:
+
+  ```sh
+  cd /work/Ansible && . scripts/rotator-agent.sh
+  for c in syncResult.revision=<sha> phase=Succeeded; do
+    k -n argocd-prd wait application/<app> --for=jsonpath="{.status.operationState.${c%=*}}=${c#*=}" --timeout=10m; done
+  ```
 
 **A plan run by hand,** `secret-rotator run <leaf>`, asks before it starts and when it fails. An agent
 runs it in a tmux session on srviac, which outlives the agent's own environment:
@@ -497,9 +506,8 @@ cd /work/HomelabAppsDeploy && git fetch -q && git switch -q main && git pull -q 
   && kc project test jenkins && git push origin main && git log -1 --format=%H
 ```
 
-Follow it with `track_build.py --deploy HomelabAppsDeploy main <sha>`, `<sha>` the merge's: of a commit
-on top of it that touches no app, the command says `nothing to wait for` while the merge still syncs.
-Then:
+Wait for `jenkins-prd` as [§ How an agent runs a step](#how-an-agent-runs-a-step) has it for an old
+branch, and follow `AaC/HomelabAppsDeploy`, which the push starts, with `track_build.py --hash`. Then:
 
 ```sh
 cd /work/Ansible && . scripts/rotator-agent.sh
