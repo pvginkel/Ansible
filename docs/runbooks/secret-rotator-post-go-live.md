@@ -607,16 +607,21 @@ kc timer list
 
 ## 4 — The Jenkins credentials nothing reads
 
-Six credentials in Jenkins' own store were left behind when the pipelines moved to OpenBao, and no
-pipeline takes one from there: `OPENAI_API_KEY_DESIGN_ASSISTANT_UAT`, `OPENAI_API_KEY`,
-`gmail-credentials`, `CALENDAR_BEARER_TOKEN`, `MQTT_PASSWORD` and `WIFI_PASSWORD`. On 2026-12-31 the
-second was gone already.
+Twenty-five credentials in Jenkins' own store were left behind when the pipelines moved to OpenBao, and
+no pipeline takes one from there. The pipelines read `kv/jenkins/`, or need the value no more. Step 1
+has their ids. On 2026-12-31 `OPENAI_API_KEY` was gone already.
 
 **1. Which are there, and does anything use them?**
 
 ```sh
 cd /work/Ansible && . scripts/rotator-agent.sh
 ids='OPENAI_API_KEY_DESIGN_ASSISTANT_UAT|OPENAI_API_KEY|gmail-credentials|CALENDAR_BEARER_TOKEN|MQTT_PASSWORD|WIFI_PASSWORD'
+ids+='|MyDownloadsClient_keystore_secret|ScanToPdfClient_keystore_secret|OPENAI_API_KEY_CI_CD'
+ids+='|IOTSUPPORT_CLIENT_ID|IOTSUPPORT_CLIENT_SECRET|S3_ENDPOINT_URL|S3_ACCESS_KEY_ID|S3_SECRET_ACCESS_KEY'
+ids+='|ELASTICSEARCH_CLUSTER_URL|ELASTICSEARCH_USERNAME|ELASTICSEARCH_PASSWORD'
+ids+='|KEYCLOAK_TEST_BASE_URL|KEYCLOAK_TEST_REALM|KEYCLOAK_TEST_OIDC_TOKEN_URL|KEYCLOAK_KENSHO_TEST_REALM'
+ids+='|KEYCLOAK_TEST_IOTSUPPORT_ADMIN_CLIENT_ID|KEYCLOAK_TEST_IOTSUPPORT_ADMIN_CLIENT_SECRET'
+ids+='|KEYCLOAK_TEST_DESIGN_ASSISTANT_ADMIN_CLIENT_ID|KEYCLOAK_TEST_DESIGN_ASSISTANT_ADMIN_CLIENT_SECRET'
 jcurl '/credentials/store/system/domain/_/api/json?tree=credentials[id,typeName,fingerprint[usage[name]]]' \
   | jq -r --arg ids "^($ids)$" '.credentials[] | select(.id | test($ids))
     | "\(.id) | \(.typeName) | used by: \([.fingerprint.usage[]?.name] | join(", "))"'
@@ -640,16 +645,17 @@ branch.
   credential, and it stays. On 2027-01-01 there was one, `configure value="gmail-credentials"`: the
   login of the Extended E-mail plugin's mail account at smtp.gmail.com, with which no job sends mail.
 - No Jenkinsfile and no shared library in Gitblit takes one from Jenkins' store. Text about Gmail in an
-  app's own code is no use of the credential. Nor is an environment variable named `MQTT_PASSWORD` or
-  `WIFI_PASSWORD`, which apps, charts and ThermostatDisplay's Jenkinsfile fill from OpenBao.
-- Any use by a pipeline: that credential stays, and the pipeline moves to OpenBao first: the value under a leaf of
-  `kv/jenkins/`, with its entry in the seed ([`openbao.md`](openbao.md#a-new-leaf)), and `withVault`
-  in the Jenkinsfile.
+  app's own code is no use of the credential. Nor is an environment variable of the same name, such as
+  `MQTT_PASSWORD` or `S3_ACCESS_KEY_ID`, which apps, charts and Jenkinsfiles fill from OpenBao or with a
+  value of their own. A Jenkinsfile that takes one has its id as a `credentialsId`, or in a `credentials()`.
+- Any use by a pipeline: that credential stays, and the pipeline moves to OpenBao first: the value under
+  a leaf of `kv/jenkins/`, with its entry in the seed ([`openbao.md`](openbao.md#a-new-leaf)), and
+  `withVault` in the Jenkinsfile.
 
 **2. Delete.** **Can't be undone, the operator is asked first,** once for all that are left: Jenkins
-never gives a credential's value back. It takes the copy out of Jenkins and ends nothing at OpenAI,
-at Google, on the MQTT broker or on the Wi-Fi. Whether a key should end there too belongs in the same
-question.
+never gives a credential's value back. It takes the copy out of Jenkins and ends nothing where the
+credential opens something, such as at OpenAI or on the MQTT broker. Whether a key should end there too
+belongs in the same question.
 
 `gmail-credentials` is not in the block, since Jenkins' mail account logs in with it. The same question
 asks whether Jenkins needs that account at all. Where it doesn't, the account's credentials are emptied
@@ -658,7 +664,13 @@ others are.
 
 ```sh
 cd /work/Ansible && . scripts/rotator-agent.sh
-for id in OPENAI_API_KEY_DESIGN_ASSISTANT_UAT CALENDAR_BEARER_TOKEN MQTT_PASSWORD WIFI_PASSWORD; do
+for id in OPENAI_API_KEY_DESIGN_ASSISTANT_UAT CALENDAR_BEARER_TOKEN MQTT_PASSWORD WIFI_PASSWORD \
+  MyDownloadsClient_keystore_secret ScanToPdfClient_keystore_secret OPENAI_API_KEY_CI_CD \
+  IOTSUPPORT_CLIENT_ID IOTSUPPORT_CLIENT_SECRET S3_ENDPOINT_URL S3_ACCESS_KEY_ID S3_SECRET_ACCESS_KEY \
+  ELASTICSEARCH_CLUSTER_URL ELASTICSEARCH_USERNAME ELASTICSEARCH_PASSWORD \
+  KEYCLOAK_TEST_BASE_URL KEYCLOAK_TEST_REALM KEYCLOAK_TEST_OIDC_TOKEN_URL KEYCLOAK_KENSHO_TEST_REALM \
+  KEYCLOAK_TEST_IOTSUPPORT_ADMIN_CLIENT_ID KEYCLOAK_TEST_IOTSUPPORT_ADMIN_CLIENT_SECRET \
+  KEYCLOAK_TEST_DESIGN_ASSISTANT_ADMIN_CLIENT_ID KEYCLOAK_TEST_DESIGN_ASSISTANT_ADMIN_CLIENT_SECRET; do
   jcurl "/credentials/store/system/domain/_/credential/$id/config.xml" -X DELETE -o /dev/null -w "$id %{http_code}\n"; done
 ```
 
