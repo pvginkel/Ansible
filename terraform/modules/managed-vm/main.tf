@@ -224,8 +224,9 @@ resource "proxmox_virtual_environment_vm" "this" {
       # cloud-init snippet cascades into a VM replace via
       # `initialization.user_data_file_id`, so a one-line edit to the
       # template would rebuild every from-scratch VM. Drift on the
-      # written netplan after first boot is Ansible's job (see
-      # `static_netplan` in the baseline role). Pick up a template
+      # written netplan after first boot is Ansible's job (the baseline
+      # role's task "Render /etc/netplan/50-cloud-init.yaml from
+      # network_devices", which reads that host_var). Pick up a template
       # change deliberately by destroying the VM on Proxmox and applying.
       #
       # Narrowed to user_data_file_id specifically (rather than the
