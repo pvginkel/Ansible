@@ -5,6 +5,8 @@
 # that does not exist. A fake ssh (bin/ssh) takes the proof's login when
 # its key is in the host's authorized_keys file; the VMs are reached
 # over SSH only by that login, any other connection to one fails the run.
+# The key Ansible logs in with is a file of the harness's, which holds
+# what the rotator's holds at each run.
 # Checks each run's PLAY RECAP and the files it leaves. Run in the iac
 # sidecar, where poetry lives:
 #
@@ -103,7 +105,8 @@ all:
             harnessgone:
 EOF
 
-export ANSIBLE_CONFIG=$here/ansible.cfg PATH=$here/bin:$PATH TMPDIR=$work/tmp \
+export ANSIBLE_CONFIG=$here/ansible.cfg ANSIBLE_PRIVATE_KEY_FILE=$work/login \
+  PATH=$here/bin:$PATH TMPDIR=$work/tmp \
   HARNESS_GUESTS=$work/guests HARNESS_KEYS=$work/known HARNESS_LOG=$work/log
 run=0
 
@@ -164,6 +167,29 @@ holds() {
   done
 }
 
+# logs_in_with KEY — the private key file Ansible logs in with holds KEY.
+logs_in_with() {
+  cp "$work/keys/$1" "$work/login"
+}
+
+# untouched — what shows that a run reached no host: every host's file,
+# and the calls of qm.
+untouched() {
+  md5sum "$work"/hosts/*/authorized_keys "$vm_keys" "$work/log/qm.log"
+}
+
+# refuses LABEL REASON EXTRA_VARS [ansible-playbook args…] — the run fails
+# with REASON in its output, and reaches no host.
+refuses() {
+  local label=$1 reason=$2 before
+  shift 2
+  before=$(untouched)
+  converge "$label" fails "$@"
+  grep -qF "$reason" "$work/run-$run.log" || fail "$label: not refused with \"$reason\":" "$work/run-$run.log"
+  [ "$(untouched)" = "$before" ] || fail "$label: a host was reached:" "$work/run-$run.log"
+}
+
+logs_in_with old
 converge "add the new key" changed "$(vars present new new)"
 holds other old new
 [ "$(wc -l <"$vm_keys")" -eq 3 ] || fail "the VM's file is not three lines:" "$vm_keys"
@@ -177,6 +203,21 @@ done <"$work/log/identities"
 converge "add it again" changed=0 "$(vars present new new)"
 converge "--check the add" changed=0 "$(vars present new new)" --check
 
+own_key="key_rotation_public is the key Ansible logs in with, the public half of $work/login"
+refuses "remove the key Ansible logs in with" "$own_key" "$(vars absent old)"
+refuses "--check its removal" "$own_key" "$(vars absent old)" --check
+refuses "remove it from one host alone" "$own_key" "$(vars absent old)" --limit harnesshost1
+ssh-keygen -q -c -C renamed -f "$work/keys/old" >/dev/null
+refuses "remove it under another comment" "$own_key" "$(vars absent old)"
+mv "$work/login" "$work/login.away"
+refuses "remove a key while Ansible's cannot be read" "$work/login, cannot be read" "$(vars absent third)"
+mv "$work/login.away" "$work/login"
+unset ANSIBLE_PRIVATE_KEY_FILE
+refuses "remove a key while Ansible has none set" "Ansible has no private_key_file set" "$(vars absent third)"
+export ANSIBLE_PRIVATE_KEY_FILE=$work/login
+holds other old new
+
+logs_in_with new
 before=$(md5sum "$work"/hosts/*/authorized_keys "$vm_keys")
 converge "--check the removal of the old key" changed "$(vars absent old)" --check
 [ "$(md5sum "$work"/hosts/*/authorized_keys "$vm_keys")" = "$before" ] || fail "--check changed a file"
@@ -193,6 +234,8 @@ grep -q 'key_rotation_vm_harnessvm must be' "$work/run-$run.log" || fail "not re
 holds other new
 converge "a proof the hosts refuse" fails "$(vars present third wrong)"
 grep -c 'Permission denied' "$work/run-$run.log" | grep -qx 3 || fail "not every host refused the proof:" "$work/run-$run.log"
+# As the add run's undo does: the key Ansible logged in with before the
+# add stays, and the added one goes.
 converge "remove the refused key" changed "$(vars absent third)"
 holds other new
 # The guest script fails inside the VM while qm itself exits 0.

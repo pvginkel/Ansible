@@ -15,6 +15,10 @@
 # without, which is left alone. A VM it is told nothing about fails the
 # run before any host changes.
 #
+# The removal run refuses the key Ansible itself logs in with, that of
+# the private_key_file it is configured with, before any host changes.
+# It refuses as well when it cannot tell which key that is.
+#
 # Extra vars, in a 0600 file, never on the command line:
 #   key_rotation_state     present | absent
 #   key_rotation_public    the public half, "ssh-ed25519 <base64> <comment>"
@@ -58,6 +62,61 @@
       loop: "{{ groups['ansible_key_may_be_off'] }}"
       vars:
         _where: "{{ lookup('ansible.builtin.vars', 'key_rotation_vm_' ~ item, default='') }}"
+
+# On the hosts, not on localhost as the play above: a run with --limit
+# leaves localhost out.
+- name: Refuse to take off the key Ansible logs in with
+  hosts: ansible_key
+  gather_facts: false
+  become: false
+  vars:
+    _login_file: "{{ lookup('ansible.builtin.config', 'private_key_file', plugin_type='connection', plugin_name='ssh') }}"
+  tasks:
+    - name: Compare the key to take off with the one Ansible logs in with
+      when: key_rotation_state == 'absent'
+      delegate_to: localhost
+      run_once: true
+      block:
+        - name: Require a private key file that Ansible logs in with
+          ansible.builtin.assert:
+            that: _login_file is truthy
+            fail_msg: >-
+              Nothing was changed. Ansible has no private_key_file set, so
+              this run cannot tell whether key_rotation_public is the key
+              Ansible logs in with, and taking that one off would lock it
+              out of every host.
+            quiet: true
+
+        # An empty passphrase, so that an encrypted key fails here instead
+        # of waiting for one.
+        - name: Read the public half of that file
+          ansible.builtin.command:
+            argv: [ssh-keygen, -y, -P, "", -f, "{{ _login_file }}"]
+          check_mode: false
+          register: _login_public
+          changed_when: false
+          failed_when: false
+
+        - name: Require that it could be read
+          ansible.builtin.assert:
+            that: _login_public.rc == 0
+            fail_msg: >-
+              Nothing was changed. The private key file Ansible logs in
+              with, {{ _login_file }}, cannot be read
+              ({{ _login_public.stderr }}), so this run cannot tell whether
+              key_rotation_public is its public half, and taking that one
+              off would lock Ansible out of every host.
+            quiet: true
+
+        - name: Require another key than that one
+          ansible.builtin.assert:
+            that: _login_public.stdout.split()[1] not in key_rotation_public.split()
+            fail_msg: >-
+              Nothing was changed. key_rotation_public is the key Ansible
+              logs in with, the public half of {{ _login_file }}, and
+              taking it off would lock Ansible out of every host. Take it
+              off only once that file holds another key the hosts accept.
+            quiet: true
 
 - name: Set the key for ansible on the hosts reached over SSH
   hosts: ansible_key_always_up
