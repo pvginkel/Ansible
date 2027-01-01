@@ -36,7 +36,11 @@ their blocks is run again. The rotator runs every night at 05:30 UTC, in dry run
 - **The operator has one step left:** the opening of [the first
   file](#7--iacscheduled-secret-rotation) with the backups' age key. The dry-run week doesn't wait for
   it. It is best done before the first live night.
-- **Next is [the dry-run week](#the-dry-run-week).** Its first night is that of 2027-01-02.
+- **Next is [the dry-run week](#the-dry-run-week).** Its first night is that of 2027-01-02. Of its seven
+  preparations the first five are done, and number 6 is next.
+- **Before `ssh-key` goes on,** the operator renews their Linux password in the rotator's screen, which
+  also gives their account on srvvault1 to 3 a password again
+  ([`ssh-key`, Before the commit](secret-rotator-kinds.md#before-the-commit)).
 
 ## Who does what
 
@@ -557,8 +561,9 @@ and `token`.
 ## 6 — The annotations, and the first stamps
 
 **Done on 2027-01-01.** The apply of 18:48 UTC patched 172 leaves, 40 of them new marker leaves, and the
-dry run after it had 0 to patch. All 16 stamps are written. The audit has one finding left, the missing
-entry of `jenkins/kubecoder-test-bot`. What the apply removed is in `dry-run.txt`, and as JSON in
+dry run after it had 0 to patch. All 16 stamps are written. The audit had one finding left, the missing
+entry of `jenkins/kubecoder-test-bot`, which [the new leaves' apply](#the-annotations-of-the-new-leaves)
+wrote later that day. What the apply removed is in `dry-run.txt`, and as JSON in
 `metadata-before.json`, both in `~/.pilot-xfer/secret-rotation/annotate`, in the home that every
 environment shares. Keep them. None of the blocks below is run again, but for the apply on its own, when
 the seed has changed.
@@ -984,14 +989,17 @@ with its card and digest marked so, and no finding on the rotator's own leaves u
 **Beside it, the preparations of the kinds,** in this order. Each is the "Prepare" and the "Plan and
 check" of the kind's section in [`secret-rotator-kinds.md`](secret-rotator-kinds.md):
 
-1. [`ssh-key`](secret-rotator-kinds.md#ssh-key), the first kind to go on after `random`.
-2. [`jenkins-token`](secret-rotator-kinds.md#jenkins-token): infra-statistics' own token leaf.
+1. [`ssh-key`](secret-rotator-kinds.md#ssh-key), the first kind to go on after `random`: done on
+   2027-01-01. One thing stands in the way of its night: [the operator's account on srvvault1 to
+   3](secret-rotator-kinds.md#before-the-commit) has no password.
+2. [`jenkins-token`](secret-rotator-kinds.md#jenkins-token): infra-statistics' own token leaf. Done on
+   2027-01-01.
 3. [`keycloak-client`](secret-rotator-kinds.md#keycloak-client): its two logins, and OpenBao's OIDC client
-   secret.
+   secret. Done on 2027-01-01.
 4. [`operator-password`](secret-rotator-kinds.md#operator-password): done on 2027-01-01, before the week:
    the operator's entry of their present password, its annotation, the plan, and the check on the 13
    hosts.
-5. [The annotations of the new leaves](#the-annotations-of-the-new-leaves), below.
+5. [The annotations of the new leaves](#the-annotations-of-the-new-leaves), below: done on 2027-01-01.
 6. Every other kind of [§ The order](#the-order), top to bottom: its plan and its check.
 7. [The Ceph kinds](secret-rotator-kinds.md#the-ceph-checks), prd's checks, then dev's with srvk8sdev up.
 
@@ -999,9 +1007,14 @@ A check that fails is mended in this week, or its kind doesn't go on when its tu
 
 ### The annotations of the new leaves
 
-Preparations 2 and 3 store `eso/prd/infra-statistics/prd/jenkins` and `rotator/oidc-auth-client`. Until
-this apply, the audit and the nightly card report their keys as `rotation_<key>: missing`, which touches
-no enabled kind.
+**Done on 2027-01-01, 19:42 UTC.** The apply wrote the entries of the three leaves below, the test bot's
+token has its stamp, and the audit after it has no finding on any of the 175 leaves.
+
+Preparations 2 and 3 store `eso/prd/infra-statistics/prd/jenkins` and `rotator/oidc-auth-client`. The
+third is `jenkins/kubecoder-test-bot`, the token of the bot that KubeCoder's install test uses: the
+operator stored it on 2027-01-01, and its entry joined the seed after section 6. Until this apply, the
+audit and the nightly card report their keys as `rotation_<key>: missing`, which touches no enabled kind.
+Until it, the first two have no plan either.
 
 ```sh
 cd /work/Ansible && . scripts/rotator-agent.sh
@@ -1010,9 +1023,10 @@ srviac 'secret-rotator annotate' > /tmp/annotate.txt; grep -vE '^  ' /tmp/annota
 
 **Reading.**
 
-- The two leaves alone, each with an `add` per key and `set     max_versions=20  (was 0)`, and no
-  `change`, `remove` or `create`. Another leaf is one whose entry in the seed changed or was added since
-  section 6, as `jenkins/kubecoder-test-bot`'s will be: read what changed before you apply it.
+- The three leaves alone, each with an `add` per key, and no `change`, `remove` or `create`. The first
+  two have `set     max_versions=20  (was 0)` too. The test bot's hasn't: its one key is `manual`. Another
+  leaf is one whose entry in the seed changed or was added since section 6: read what changed before you
+  apply it.
 - No `cannot write:`, `no kind in the seed` or `named in the seed, not held by the leaf` line, and of
   `takes the leaf's default` only section 6's: the seven, and the Terraform states' public key where it is
   still in OpenBao.
@@ -1021,14 +1035,18 @@ srviac 'secret-rotator annotate' > /tmp/annotate.txt; grep -vE '^  ' /tmp/annota
 cd /work/Ansible && . scripts/rotator-agent.sh
 srviac 'secret-rotator annotate --apply' | grep -E '^(patching|patched|created|stopped|cannot)'
 srviac 'secret-rotator annotate' | tail -n 1
-srviac 'secret-rotator audit' | grep -E '^(rotator/|iac/rotator-|eso/prd/infra-statistics/prd/jenkins)'
+stamp jenkins/kubecoder-test-bot token
+srviac 'secret-rotator audit' > /tmp/audit.txt; tail -n 1 /tmp/audit.txt
+grep -E '^(rotator/|iac/rotator-|eso/prd/infra-statistics/prd/jenkins|jenkins/kubecoder-test-bot)' /tmp/audit.txt
 ```
 
 **Reading:** one `patched <leaf>` line per leaf. The dry run after it reads `would patch (dry run; --apply
-writes) 0 leaf(s), …`. The audit names none of these leaves.
+writes) 0 leaf(s), …`. Then `jenkins/kubecoder-test-bot#token: rotation stamp 2027-01-01, was none`. The
+audit names none of these leaves.
 
-None is stamped. Each carries an existing credential over, so it falls due at once when its kind goes on,
-and its first rotation replaces the credential.
+- **The test bot's token has a stamp,** the day it was made, because it is the value that stays.
+- **The other two have none.** Each carries an existing credential over, so it falls due at once when its
+  kind goes on, and its first rotation replaces the credential.
 
 ## Going live
 
@@ -1074,7 +1092,8 @@ One kind goes on per commit and per night, each after a clean night, by design r
 - **The five that are asked first,** and what the answer on the others covers:
   https://pilot.ginbov.nl/projects/secret-rotation/project/blocks/D4.
 - **Four kinds wait for something** beside a clean night. Each one's section has how it is read:
-  - `ssh-key`: the newest `IaC/Scheduled Drift` is green.
+  - `ssh-key`: the newest `IaC/Scheduled Drift` is `SUCCESS`, or `UNSTABLE` with no description, as it is
+    while srvk8sdev is off.
   - `approle`: its check on the dev cluster, with srvk8sdev up, holds.
   - `jenkins-job-token`: IoTSupport's architecture trigger is mended, by its card in YouTrack's
     project `IS`.

@@ -191,6 +191,9 @@ iac/ansible-ssh-key`, and only once the kind is on: `kinds_enabled` doesn't hold
 
 ### Prepare
 
+**Done on 2027-01-01:** the token reads as below, and srviac's copy of the key is there since 19:13 UTC.
+The seed of the copy isn't run again.
+
 **The token.** The plan reads `ansible.pub` on `main`, commits the new public half through GitHub's
 contents API and reads the file back, with the token in `rotator/ssh-key/credentials`. Nothing else
 reads it. It is stored since 2026-12-31:
@@ -265,6 +268,9 @@ the two the hosts take.
 
 ### Plan and check
 
+**Seen on 2027-01-01, 19:13 to 19:17 UTC:** the plan and every check read as below. srvk8sdev was off,
+was started for it, and is off again.
+
 ```sh
 cd /work/Ansible && . scripts/rotator-agent.sh
 srviac 'secret-rotator plan iac/ansible-ssh-key'
@@ -334,7 +340,9 @@ EOF
   write is what `rotator-token.py --check` tried.
 
 **The start of srvk8sdev**, as `vm.start` makes it, `sudo -n qm start 919` on its node, and the wait
-for its guest agent:
+for its guest agent. The operator's renewal of their Linux password starts and stops the same two VMs.
+So the block of [the operator's screen](#the-operators-screen) has to read no session `secret-rotator`
+first, and again before the shutdown:
 
 ```sh
 cd /work/Ansible && . scripts/rotator-agent.sh
@@ -455,9 +463,14 @@ cd /work/Ansible/ansible && cexec iac poetry run ansible ansible_key_always_up -
 - the number of `ansible`'s keys, `1` on each of the other 11 on 2026-12-31. Note them in your
   report: the morning after the rotation, each host must have the same number.
 
+**On 2027-01-01 srvvault1, srvvault2 and srvvault3 read `L`.** The drill of that day rebuilt the three,
+and the role `bootstrap` makes the account without a password. All else read as above, with `1` key of
+`ansible`'s on each of the 12 hosts. The operator's [renewal](#the-renewal-by-hand) sets the password on
+those three too. The kind goes on once they read `P`.
+
 `no such user`, an `L` on any other host, `NP` or a `0` in the third line: that way in is broken
-there. Stop. The check doesn't reach the hosts that may be off: srvk8sdev, wrkdev and the scratch
-VMs.
+there. Stop. An `L` is a host that was rebuilt since the password was set. The check doesn't reach the
+hosts that may be off: srvk8sdev, wrkdev and the scratch VMs.
 
 **The drift job is green.** Otherwise the build after the night can't show that the rotation alone
 changed something:
@@ -761,8 +774,8 @@ that are due. Slice 045.
   runbook](secret-rotator-pre-go-live.md#3-the-missing-facts-in-the-notes). The prompt of a key
   shows its note.
 - Tell the operator what is coming: the next morning's message names every such key that has no
-  stamp and isn't at `never`. That is 60 of the 75, 41 `manual` and 19 `external`, with the stamps
-  that the go-live's section 6 gives. Three of the 41 are the Terraform states' public key, which go
+  stamp and isn't at `never`. That is 60 of the 76, 41 `manual` and 19 `external`, with the stamps
+  that the go-live gives. Three of the 41 are the Terraform states' public key, which go
   once it is out of OpenBao. Each key renewed by hand and stamped since is one fewer.
 
 ### First night
@@ -995,6 +1008,10 @@ Keycloak calls from then until its restart, and that step has no undo.
 
 ### Prepare
 
+**Done on 2027-01-01.** Both logins hold. `rotator/oidc-auth-client` is at version 1, and the converge of
+19:17 UTC wrote OpenBao's OIDC config from it: the config's readable fields are what they were, and its
+status is `valid`. Step 2 isn't run again. Step 1's block may be, at any time.
+
 **1. The kind's two logins** (W3). The client `secret-rotator` exists in the realms `homelab` and
 `homelab-dev` since 2026-12-31, each with its secret in `rotator/keycloak-client/<realm>`. Check
 each the way the kind uses it: a login with the client's own secret, then a lookup in the admin API.
@@ -1039,7 +1056,8 @@ cd /work/Ansible/ansible && cexec iac poetry run ansible-playbook playbooks/site
 **Reading.**
 
 - `failed=0` in both, and neither prints `holds no client_secret`.
-- No change is reported. A change of the `rotator` policy alone is right when section 1's converge
+- No change is reported but `Refresh apt cache`, on each node whose cache is over an hour old. It
+  installs nothing. A change of the `rotator` policy too is right when section 1's converge
   ran before the policy had its grant on `auth/oidc/config`. The check names it under `Report the
   policy writes a real run would perform (check mode)`, the run under
   `Write consumer policies (only when text differs)`. A change of anything else: stop.
@@ -1053,6 +1071,8 @@ entry comes with [the annotations of the new
 leaves](secret-rotator-go-live.md#the-annotations-of-the-new-leaves).
 
 ### Plan and check
+
+**Seen on 2027-01-01:** all eleven plans read as below.
 
 ```sh
 cd /work/Ansible && . scripts/rotator-agent.sh
@@ -1074,7 +1094,9 @@ EOF
   the dev and in the prd catalog, the `eso.sync` of `kubecoder-secret-catalog` in both namespaces,
   then the `k8s.rollout` of both stages' `kubecoder-controller`.
 - `rotator/oidc-auth-client`: `keycloak.openbao_oidc_config`,
-  `put the new client secret into OpenBao's auth/oidc/config`.
+  `put the new client secret into OpenBao's auth/oidc/config`. Until [the annotations of the new
+  leaves](secret-rotator-go-live.md#the-annotations-of-the-new-leaves) it has no plan and reads
+  `client_secret: blocked: rotation_client_secret: missing`.
 - The others: nothing. A pipeline reads its secret at build time. `electronics-inventory/dev` is a
   KV write, which the dev cluster takes when it next boots. Its Keycloak, `keycloak-dev`, runs on
   prd.
@@ -1308,11 +1330,14 @@ jenkins-mcp's part is [W1 of the
 go-live](secret-rotator-go-live.md#w1--jenkins-mcps-header-becomes-a-template). Before its merge,
 jenkins-mcp would go on sending its old token after the first rotation.
 
-**infra-statistics' own token leaf** (W2). infra-statistics calls Jenkins with
-`shared/jenkins/admin-password#password`, which is no password but the API token "OpenBao". Slice
-047's change, on HomelabAppsDeploy's branch `secret-rotator-infra-statistics`, has it read
-`eso/prd/infra-statistics/prd/jenkins#token` instead. The rotator creates no leaf outside
-`rotator/`, so create it, with the same token:
+**infra-statistics' own token leaf** (W2). **Done on 2027-01-01:** the leaf is at version 1, the merge is
+HomelabAppsDeploy `df0ddaf`, and its branch is gone from GitHub. infra-statistics reads the leaf, and
+Jenkins takes the token as `admin`. None of the blocks below is run again.
+
+infra-statistics called Jenkins with `shared/jenkins/admin-password#password`, which is no password but
+the API token "OpenBao". Slice 047's change, on HomelabAppsDeploy's branch
+`secret-rotator-infra-statistics`, has it read `eso/prd/infra-statistics/prd/jenkins#token` instead. The
+rotator creates no leaf outside `rotator/`, so create it, with the same token:
 
 ```sh
 cd /work/Ansible && . scripts/rotator-agent.sh
@@ -1323,19 +1348,47 @@ v=$(bao kv get -mount=kv -field=password shared/jenkins/admin-password </dev/nul
 **Reading:** `version 1`. No version: the source could not be read, and nothing was written.
 
 The merge waits for the leaf: on `main` before it, the change breaks infra-statistics. Merge the
-branch, don't pick its commits:
+branch, don't pick its commits, and don't push yet:
 
 ```sh
 cd /work/HomelabAppsDeploy && git fetch -q && git switch -q main && git pull -q --ff-only \
   && git merge --no-ff origin/secret-rotator-infra-statistics -m "Merge secret-rotator-infra-statistics: infra-statistics reads a Jenkins token leaf of its own" \
-  && kc project test infra-statistics && git push origin main && git log -1 --format=%H
+  && kc project test infra-statistics && git diff --stat HEAD^1 HEAD
 ```
 
+**What the merge changes.** The branch was 278 commits behind `main`. So render infra-statistics as Argo
+CD does, from `main` and from the merge, and compare the two. `HEAD` is still the merge here:
+
+```sh
+cd /work/HomelabAppsDeploy && d=$(mktemp -d /work/scratch/render.XXXXXX)
+render() ( # <commit> <name>
+  mkdir "$d/$2" && git archive "$1" infra-statistics | tar -x -C "$d/$2" && cd "$d/$2/infra-statistics" \
+    && cexec aac-tools chart-deps >/dev/null \
+    && cexec iac helm template infra-statistics-prd chart --namespace infra-statistics-prd --values config/prd/values.yaml \
+      --set hook.repo=https://github.com/pvginkel/HomelabAppsDeploy.git,hook.revision=0123456789abcdef0123456789abcdef01234567,hook.stage=prd,hook.namespace=infra-statistics-prd,hook.path=infra-statistics \
+      > "$d/$2.yaml"
+)
+if render HEAD^1 main && render HEAD merge; then
+  (cd "$d" && grep -c '^kind:' main.yaml merge.yaml; diff -U4 --label main --label merge main.yaml merge.yaml)
+else echo 'FAILED: nothing compared'; fi
+rm -rf "$d"
+```
+
+**Reading:**
+
+- The merge changes four files: `.kubecoder/project.yaml`, and of `infra-statistics/` its Deployment's
+  template, `config/prd/values.yaml` and the new `tests/render-chart.py`.
+- As many objects in both renders, 11. Two differences: the ExternalSecret `infra-statistics-secrets` has
+  `jenkins-token`, from `eso/prd/infra-statistics/prd/jenkins#token`, in place of
+  `jenkins-admin-password`, and the Deployment's `JENKINS_TOKEN` reads that key.
+- Any other difference is something that `main` gained and the merge takes back. Don't push until it is
+  explained.
+
 HomelabAppsDeploy's `README.md` names the branch as one that waits: take that paragraph out, in a commit
-of its own. Wait for `infra-statistics-prd` as [§ How an agent runs a
+of its own. Then `git push origin main`. Wait for `infra-statistics-prd` as [§ How an agent runs a
 step](secret-rotator-go-live.md#how-an-agent-runs-a-step) has it for an old branch, and follow
-`AaC/HomelabAppsDeploy`, which the push starts, with `track_build.py --hash`. The new pod starts once
-external-secrets has written the token. Then:
+`AaC/HomelabAppsDeploy`, which the push starts, with `track_build.py --hash`. Once the merge is live,
+delete the branch on GitHub. The new pod starts once external-secrets has written the token. Then:
 
 ```sh
 cd /work/Ansible && . scripts/rotator-agent.sh
@@ -1363,6 +1416,8 @@ leaves](secret-rotator-go-live.md#the-annotations-of-the-new-leaves).
 
 ### Plan and check
 
+**Seen on 2027-01-01:** all six plans read as below.
+
 ```sh
 cd /work/Ansible && . scripts/rotator-agent.sh
 iacsh <<'EOF'
@@ -1389,7 +1444,8 @@ syncs and rollouts below, the silent `jenkins_token.login`, `jenkins_token.revok
 - `rotator/jenkins`: neither, `due <date>`, a year after its stamp. The others read
   `due: never rotated`.
 - `token: blocked: (consumers): an orphan: …` on infra-statistics' leaf: the merge above isn't
-  synced.
+  synced. `token: blocked: rotation_token: missing`: its entry comes with [the annotations of the new
+  leaves](secret-rotator-go-live.md#the-annotations-of-the-new-leaves), so read this after them.
 
 **Settles:** this kind's part of slice 047's V18.
 
@@ -2481,8 +2537,9 @@ before the first one, and only the operator can enter it.
 ### Prepare
 
 **Done on 2027-01-01.** The operator entered it, at version 1, and its key is named `password`. Section
-6 of the go-live gave the leaf its entry. What is left is [the renewal](#the-renewal-by-hand), when it
-suits the operator.
+6 of the go-live gave the leaf its entry. What is left is [the renewal](#the-renewal-by-hand), before
+`ssh-key` goes on: until it, srvvault1 to 3, rebuilt that day, have no password for the account
+([`ssh-key`, Before the commit](#before-the-commit)).
 
 **The operator's**, once, in the dry-run week: they enter the present password in OpenBao, in the
 browser. No agent types, copies or reads it.
