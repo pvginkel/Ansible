@@ -71,7 +71,7 @@ stamp() {
 
 # rstart <leaf>: starts `secret-rotator run <leaf>` in the tmux session `rotate` on srviac, which
 # outlives this shell and a restart of its environment. One at a time. The tmux server is one of
-# its own, `agent`: the operator's UI runs on the default one.
+# its own, `agent`: the operator's UI and `secret-rotator-run` are on the default one.
 rtmux() { on_srviac "tmux -u -L agent $*" </dev/null; }
 rstart() {
   rtmux "set-option -g history-limit 50000 \; set-option -g remain-on-exit on \; new-session -d -s rotate -x 220 -y 50 \"sudo iac -c 'secret-rotator run $1'\""

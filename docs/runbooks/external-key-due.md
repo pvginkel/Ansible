@@ -36,10 +36,12 @@ due, it is also on the standing card tagged `Rotator Standing Card`, under *Manu
    the Terraform states' age key into `iac/tf-backend` and its copies in the KubeCoder catalog bags.
 4. Press **Done** once the work is done, and not before. The stamp is the only record that the key
    was rotated. Done stamps the key with today's date and restarts its interval, and clears an
-   `expires_at` the key's entry carries. Nothing else happens: no value is written, no copy is
-   rewritten, nothing is restarted, and a marker leaf stays as it is. The box shows `done` and
-   leaves the list.
-5. Press Done on each key that the procedure rotated, one box at a time.
+   `expires_at` the key's entry carries. Nothing else happens to the key: no value is written, no
+   copy is rewritten, nothing is restarted, and a marker leaf stays as it is. The box shows `done`
+   and that the backup runs, which follows every plan ([openbao.md §5](openbao.md#5--rotation)), and
+   leaves the list once that has ended.
+5. Press Done on each key that the procedure rotated, one box at a time. Until the backup after one
+   has ended, Done on the next can't be pressed.
 
 Every `external` key is in the list, whether it is due or not. Done on a key that is not due yet
 also stamps it, so the key next falls due a full interval from today. A stamp that fails shows on
@@ -50,4 +52,4 @@ changed, so the key falls due as it did before.
 
 `secret-rotator run <leaf>` runs the same plan in a terminal, from the VS Code task
 **secret-rotator run (srviac)**. Pick the key's `external` plan when the leaf has more than one. It
-prints the notes, `done` confirms, and the key is stamped.
+prints the notes, `done` confirms, the key is stamped, and the run ends with the backup.

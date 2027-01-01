@@ -46,6 +46,9 @@ ansible-playbook playbooks/site.yml --check --diff
   public half off every one. The always-up hosts are reached over
   SSH; the VMs that may be off (srvk8sdev, the scratch VMs) through
   the guest agent of their PVE node, where the caller says they run.
+  The run that takes a key off refuses the key Ansible itself logs in
+  with, the one in the `private_key_file` it is configured with, before
+  any host changes, and refuses too when it cannot read that file.
   SecretRotator's `ssh-key` kind runs it twice per rotation, adding
   the new key, then removing the old one; the playbook's header lists
   its extra vars. Not part of `site.yml`.

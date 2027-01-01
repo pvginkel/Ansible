@@ -663,9 +663,11 @@ the drift job passes the snippets, and the pod logs in with the new key.
 ## The operator's screen
 
 `secret-rotator-ui` runs SecretRotator's UI on srviac, in the tmux session `secret-rotator`. A plan
-with an operator step never runs at night. It runs there, or as `rstart` by an agent who leaves the
-operator's own part to them. Four of the kinds below have such plans: `pve-root-password`,
-`operator-password`, `step-ca-password`, and `samba-user` for the personal account. Slice 052.
+with an operator step never runs at night. It runs there, or in a terminal with
+`secret-rotator-run <leaf>`, which has a tmux session of its own ([`openbao.md`](openbao.md) §5), or
+as `rstart` by an agent who leaves the operator's own part to them. Four of the kinds below have
+such plans: `pve-root-password`, `operator-password`, `step-ca-password`, and `samba-user` for the
+personal account. Slice 052.
 
 `kinds_enabled` never holds such a plan back: the UI and `secret-rotator run` build and run it from
 the store's entries. Start none before its `plan` reads as below.
@@ -673,16 +675,17 @@ the store's entries. Start none before its `plan` reads as below.
 The UI runs in tmux because an SSH session can end under it, and a KubeCoder environment too: the
 plan of the PVE password restarts Ansible's environments. A UI started without tmux goes with its
 session. The plan then stops mid-step until a Resume, or runs on alone and holds the rotator's lock.
-Both tools are on srviac since 2026-11-06:
+srviac has tmux and a script for each of the two sessions:
 
 ```sh
 cd /work/Ansible && . scripts/rotator-agent.sh
-on_srviac 'command -v tmux secret-rotator-ui; tmux list-sessions'
+on_srviac 'command -v tmux secret-rotator-ui secret-rotator-run; tmux list-sessions'
 ```
 
-**Reading:** `/usr/bin/tmux` and `/usr/local/bin/secret-rotator-ui`. Then the operator's session, if
-they have one open, or `error connecting to …` or `no server running on …`. A path that is missing
-is a converge of srviac: `site.yml --limit srviac`, as in [`ssh-key`](#ssh-key).
+**Reading:** `/usr/bin/tmux`, `/usr/local/bin/secret-rotator-ui` and
+`/usr/local/bin/secret-rotator-run`. Then the operator's sessions, if they have one open, or `error
+connecting to …` or `no server running on …`. A path that is missing is a converge of srviac:
+`site.yml --limit srviac`, as in [`ssh-key`](#ssh-key).
 
 **The operator's**, once, in the first plan they work there: they open it with `ssh -t
 ansible@srviac secret-rotator-ui`, or with the VS Code task **secret-rotator ui (srviac)**. They
@@ -3134,25 +3137,28 @@ kd get externalsecrets.external-secrets.io -A -o json | jq -r '.items[] | . as $
 - Any reader of `shared/dev/ceph-rgw/s3`: the dev `rgw-admin` plan syncs nothing, and its
   `rgw_admin.delete` would cut that reader off. Stop.
 
-**The dev write token's sync.** One of the four is synced as each `eso.sync … on dev` step does it,
-with the dev write token of the KubeCoder catalog. The Secret stays as it is, since the leaf is
-unchanged:
+**The dev write token's sync.** One of the four is synced by the step that each `eso.sync … on dev`
+is, with the dev write token of the KubeCoder catalog. It first waits until dev takes a write of the
+ExternalSecret, which external-secrets' webhook has to answer for, and after a boot that comes later
+than the apiserver. The Secret stays as it is, since the leaf is unchanged:
 
 ```sh
 cd /work/Ansible && . scripts/rotator-agent.sh
 check 'import datetime, types
-from secret_rotator.cluster import Cluster, Ref
-from secret_rotator.k8ssteps import EsoSync
-from secret_rotator.devcluster import Dev, connect
+from secret_rotator.cluster import Ref
+from secret_rotator.devcluster import Dev, DevSync, connect
 ctx = types.SimpleNamespace(bao=bao, now=datetime.datetime.now(datetime.UTC), progress=print)
 es = Ref("ceph-csi-rbd-prd", "csi-rbd-secret-user")
-print(es, EsoSync(Cluster(Dev(connect).kube(bao)), es).run(ctx))'
+print(es, DevSync(Dev(connect), es).run(ctx))'
 ```
 
 **Reading.**
 
-- Perhaps a `waiting for ESO to sync it` line, then `ceph-csi-rbd-prd/csi-rbd-secret-user synced,
-  Ready`.
+- Perhaps lines with `HTTP 500: …`, one every 10 seconds while the webhook doesn't answer yet, and
+  `waiting for ESO to sync it`. Then `ceph-csi-rbd-prd/csi-rbd-secret-user synced, Ready`.
+- `dev took no write of ExternalSecret … within 15 min: …`: the webhook didn't answer. A dev `cephx`
+  plan would fail at its first dev sync in the same way, and roll back. Read external-secrets' pods
+  on dev.
 - `HTTP 403` on the patch: dev's `edit` doesn't let `kubecoder-rw` patch ExternalSecrets. A dev
   `cephx` plan would fail at its first dev sync, after its `kv.write`, and roll back. Stop.
 - `did not sync within …`: its last answer is ESO's message on dev. Read it.
@@ -3325,3 +3331,5 @@ keys](secret-rotator-post-go-live.md#the-second-rotation-of-the-ceph-keys).
 - Any other failure of the mint leaves the leaf as it is.
 - A failed sync or proof rolls back: the leaf holds `client.k8s` again, and is synced again.
   `client.k8s-b` keeps its new key, which nobody holds.
+- `dev took no write of ExternalSecret … within 15 min: …`: external-secrets' webhook on dev didn't
+  answer after the boot. The plan rolls back in the same way.

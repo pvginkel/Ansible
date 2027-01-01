@@ -650,6 +650,14 @@ screen with its exit status, done or failed. `Ctrl-b PgUp` scrolls
 back through it and `q` leaves that; Enter then closes the session,
 and the next leaf can start.
 
+In the UI the backup after a plan runs on its own. The plan's box shows
+its outcome at once, with `the backup runs` beside it. Until the backup
+has ended no other plan starts or goes on, and `q` closes the app only
+then. A plan that failed waits for no backup: its Retry and Abort work
+at once. When quitting leaves a plan tried in that session failed or in
+flight, the app takes the backup before it closes. What a backup failed
+on is shown in a dialog, `The backup failed`.
+
 A `manual` key's screen, or its prompt, shows the standard
 instructions of its credential type, the `type` in its entry's `args`
 (SecretRotator's `src/secret_rotator/kinds/manual/types/<type>.md`),

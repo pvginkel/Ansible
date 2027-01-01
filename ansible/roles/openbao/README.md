@@ -101,10 +101,11 @@ Design context:
     `backup` AppRole, assembles a `.tgz` (a native Raft snapshot plus
     a plaintext JSON export of policies, auth methods, mounts, and the
     KV-v2 tree), and POSTs it to the in-cluster backup-server;
-    followers exit 0. A failing run names the call that broke. Self-skips
-    until the `backup` AppRole creds and the upload token are both
-    available, and installs a staged secret_id only once a login proves
-    it — see §Backup pipeline below.
+    followers exit 0. A failing run names the call that broke.
+    SecretRotator starts the same unit for the backup its runs end with.
+    Self-skips until the `backup` AppRole creds and the upload token are
+    both available, and installs a staged secret_id only once a login
+    proves it — see §Backup pipeline below.
 
 ## Inputs
 
@@ -209,7 +210,7 @@ OIDC inputs (Keycloak-backed login — see §OIDC below):
 Backup pipeline inputs:
 
 - `openbao_backup_server_url` — in-cluster backup-server base URL
-  (default `https://backup-server.home`); the daily backup POSTs here.
+  (default `https://backup-server.home`); every backup POSTs here.
 - `openbao_backup_oncalendar` / `openbao_backup_randomized_delay` —
   systemd `OnCalendar` + `RandomizedDelaySec` for the timer. Defaults
   fire before the staggered unattended-reboot windows.
@@ -400,8 +401,11 @@ the config task ok, as nothing readable changed.
 A daily systemd timer on each node runs a leader-guarded backup to
 the in-cluster backup-server — a `.tgz` bundling a native Raft
 snapshot (the restore artifact) and a plaintext JSON export (KV tree,
-policies, auth methods, mounts) for break-glass reads. Bring it
-online after the cluster is provisioned:
+policies, auth methods, mounts) for break-glass reads. SecretRotator
+starts the same `openbao-backup.service` for the backup its runs end
+with ([`openbao.md`](../../../docs/runbooks/openbao.md) §5), so that the
+newest backup has what the run rotated. Bring it online after the
+cluster is provisioned:
 
 1. **Mint the upload credential** (operator runs Terraform):
 
@@ -491,12 +495,20 @@ or secret ID`). A call with no complete response logs curl's exit
 code, and the upload logs its URL and status alone. No response body,
 token or secret_id is logged.
 
+**What counts as an upload for SecretRotator.** A follower's run ends
+well too, so SecretRotator goes by the journal: a node has uploaded when
+its unit succeeded and its last line begins `openbao-backup: backup
+uploaded`. Those words in `templates/openbao-backup.sh.j2` change
+together with SecretRotator's `src/secret_rotator/backup.py`; otherwise
+every run reports the snapshot as not uploaded.
+
 **Freshness.** The upload declares `valid_for=52h` (`UPLOAD_VALID_FOR`
 in the wrapper). `backup-server` records it beside the backup, and
 production Prometheus raises `BackupOverdue` once 52 h pass without a
-new `openbao` backup landing: one missed night stays quiet, two in a
-row alert. The alert watches what landed in cloud storage, not the
-nodes' unit status, so the followers' exit 0 hides nothing. Triage:
+new `openbao` backup landing, from the timer or from a SecretRotator
+run: one night without either stays quiet, two in a row alert. The alert
+watches what landed in cloud storage, not the nodes' unit status, so the
+followers' exit 0 hides nothing. Triage:
 [`backup-freshness.md`](../../../docs/runbooks/backup-freshness.md).
 
 ## Bootstrap procedure
