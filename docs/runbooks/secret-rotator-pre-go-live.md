@@ -183,7 +183,7 @@ three turns:
 | Turn | The agent | The operator, after it |
 | --- | --- | --- |
 | 1 | B0: the document that starts the drill | presses Done at a moment that suits them |
-| 2 | B1 to B3: Jenkins quiet, the backup, a node that takes the recovery keys | runs one command and types four keys, then Done |
+| 2 | B1 to B3: Jenkins quiet, the backup, the script that opens it | runs one command and pastes the age key, then Done |
 | 3 | B4 to B10, without a stop | nothing, unless it fails half-way |
 
 Between two turns this environment can stop, and the working files stay. A turn that finds
@@ -194,11 +194,11 @@ stops the agent while OpenBao is down.
 **B0. The operator starts it.** First A1's block reads as it did there. Then register the document.
 Nothing is stopped or made quiet before their Done on it. It says:
 
-- **What they bring**, from RoboForm: three of the five recovery keys, and the age private key, the
-  one line that starts with `AGE-SECRET-KEY-1`. OpenBao unseals itself, so there are no unseal keys.
+- **What they bring**, from RoboForm: the age private key, the one line that starts with
+  `AGE-SECRET-KEY-1`. The recovery keys were tried on 2027-01-01 and aren't asked for again.
 - **What they do:** press Done when they can stay near. A second document follows once the builds
-  that still run have ended and the backup is made. There they type the keys, in one go. After that
-  nothing is asked of them.
+  that still run have ended and the backup is made. There they paste the age key. After that nothing
+  is asked of them.
 - **How long it takes:** Jenkins builds nothing from this Done to the end. OpenBao is down only
   after their second Done, for about 13 minutes. Ask them to count on 20, since the agent reads each
   step's outcome before the next. From that Done to the end of the drill is about half an hour, by
@@ -255,61 +255,27 @@ stat -c %s /work/scratch/drill/bundle.tgz.age
 - The newest object is minutes old, a little larger than the bundle in the journal, and the file
   here has its exact size.
 
-**B3. What the operator types for.** The recovery keys are the only way in when a snapshot is older
-than the last rotation of the login `openbao-admin`. OpenBao refuses `bao operator generate-root` by
-default since 2.5.3, so one follower allows it until B4. Take the follower from A1's `list-peers`:
+**The recovery keys' part is done, on 2027-01-01.** They are the only way in when a snapshot is older
+than the last rotation of the login `openbao-admin`. At 16:47 UTC three of the operator's five made a
+root token on the running cluster, which was tried and ended at once, and `srvvault3`, which had
+allowed it for that minute, was closed again. The restore brings the same keys back. So the drill
+opens no node and asks for none of them. The way is [`openbao.md`](openbao.md) §3 step 5.
 
-```sh
-ssh ansible@srvvault3 "sudo sed -i -e '/disable_unauthed_generate_root_endpoints/d' -e '/tls_disable_client_certs/a\  disable_unauthed_generate_root_endpoints = false' /etc/openbao/openbao.hcl && sudo systemctl restart openbao"
-sleep 15; curl -s https://srvvault3.home:8200/v1/sys/health | jq -c '{sealed, standby}'
-curl -s -o /dev/null -w '%{http_code}\n' https://srvvault3.home:8200/v1/sys/generate-root/attempt
-```
-
-**Reading:** `{"sealed":false,"standby":true}`, then `200`. `405` means the line is not in the file,
-or the node has not restarted.
-
-The script the operator runs. Three recovery keys make a root token, which shows that they are the
-cluster's. The script tries that token and ends it at once: neither the token nor its one-time
-password is ever in a file or on a command line. Then the age key opens the bundle. The script asks
-again for what is refused, and when it is run again, for what is still missing:
+**B3. What the operator types for.** The age private key, the only thing that opens the backup. It
+opened the newest one on 2027-01-01 too, and is typed again for the fresh one. The script asks again
+for a key that is refused:
 
 ```sh
 cat > /work/scratch/drill/type <<'E'
 #!/bin/bash
 # Drill B, the operator's part. Nothing that is typed here is shown.
-set -o pipefail; umask 077; d=/work/scratch/drill; root=
-gen=https://srvvault3.home:8200/v1/sys/generate-root; tok=https://secrets/v1/auth/token
-api() { curl -sS --max-time 20 -X "$1" -K <(printf 'header = "X-Vault-Token: %s"\n' "$root") --data-binary @- "${@:2}"; }
-ask() { read -rsp "$1: " s || exit; echo; s=${s//[^A-Za-z0-9+\/=-]/}; }
-until [ -e $d/recovery.ok ]; do
-  api DELETE $gen/attempt </dev/null; a=$(printf '{}' | api PUT $gen/attempt)
-  n=$(printf %s "$a" | jq -r '.nonce // empty')
-  [ -n "$n" ] || { echo 'srvvault3 takes no recovery keys. Say so in the document.'; exit 1; }
-  for i in 1 2 3; do
-    ask "recovery key $i of 3"
-    [ $i = 3 ] && trap '' INT TERM HUP  # a token that is made here is also ended here
-    r=$(printf '{"key":"%s","nonce":"%s"}' "$s" "$n" | api PUT $gen/update)
-  done
-  if [ "$(printf %s "$r" | jq -r .complete)" = true ]; then
-    root=$(printf '%s\n%s\n' "$(printf %s "$r" | jq -r .encoded_token)" "$(printf %s "$a" | jq -r .otp)" | python3 -I -c '
-import base64, sys
-made, otp = sys.stdin.read().split()
-made = base64.b64decode(made + "=" * (-len(made) % 4))
-print(bytes(a ^ b for a, b in zip(made, otp.encode(), strict=True)).decode())')
-    p=$(api GET $tok/lookup-self </dev/null | jq -c .data.policies)
-    api POST $tok/revoke-self </dev/null
-    p="$p $(api GET $tok/lookup-self -o /dev/null -w '%{http_code}' </dev/null)"; root=
-    [ "$p" = '["root"] 403' ] || { echo "The token read: $p. Say so in the document."; exit 1; }
-    date -u +%FT%TZ >$d/recovery.ok
-  else echo 'Refused. Type all three again, each one once.'; fi
-  trap - INT TERM HUP
-done
+set -o pipefail; umask 077; d=/work/scratch/drill
 until [ -s $d/raft.snap ]; do
-  ask 'age private key'
+  read -rsp 'age private key: ' s || exit; echo; s=${s//[^A-Za-z0-9-]/}
   printf '%s\n' "$s" | cexec iac age -d -i - $d/bundle.tgz.age | tar xz -C $d raft.snap manifest.json \
     || { rm -f $d/raft.snap; echo 'Refused. Type it again.'; }
 done
-echo 'All four are taken. Press Done in the document.'
+echo 'The key is taken. Press Done in the document.'
 E
 bash -n /work/scratch/drill/type && echo ready
 ```
@@ -320,35 +286,29 @@ not written.
 **The operator's:** register the second document, and end the turn. Its one action:
 
 - Open a terminal in this environment, which the document names by `$KUBECODER_ENVIRONMENT_ID`, and
-  run `bash /work/scratch/drill/type`. Type three recovery keys and the age private key. Nothing of
-  it shows on the screen.
-- It ends on `All four are taken.` Then press Done. Jenkins stands still until then.
-- Where a key stays refused, stop with Ctrl-C and say so in the document. `No such file or
+  run `bash /work/scratch/drill/type`. Paste the age private key. Nothing of it shows on the screen.
+- It ends on `The key is taken.` Then press Done. Jenkins stands still until then.
+- Where the key stays refused, stop with Ctrl-C and say so in the document. `No such file or
   directory` means that the environment was reset meanwhile: press Done, and the agent prepares it
   again.
 
-**B4. What they typed opens both.** The agent closes the follower again. Then the snapshot:
+**B4. What the key opened is whole:**
 
 ```sh
-cd /work/scratch/drill && ls && cat recovery.ok
-ssh ansible@srvvault3 "sudo sed -i '/disable_unauthed_generate_root_endpoints/d' /etc/openbao/openbao.hcl && sudo systemctl restart openbao"
-sleep 15; curl -s -o /dev/null -w '%{http_code}\n' https://srvvault3.home:8200/v1/sys/generate-root/attempt
-jq -c . manifest.json && mkdir -p snap && tar xzf raft.snap -C snap && (cd snap && sha256sum -c SHA256SUMS)
+cd /work/scratch/drill && ls && jq -c . manifest.json \
+  && mkdir -p snap && tar xzf raft.snap -C snap && (cd snap && sha256sum -c SHA256SUMS)
 ```
 
 **Reading.**
 
-- `recovery.ok` holds the minute in which the three keys made a root token, and it was ended. Then
-  `405`.
 - `exported_at` is B2's minute, and each file of the snapshot reads `OK`. Anything else: stop. The
   cluster still runs, and the backups are what has to be mended.
-- No `recovery.ok` or no `raft.snap`: the keys were not all taken. Read what the operator wrote, and
-  put the second document to them again.
-- No `/work/scratch/drill`: the environment was reset. Close the follower, and start again at B1.
-  Each of its steps can be run twice.
-- Recovery keys that OpenBao refuses: stop the drill, close the follower, and `jcurl
-  /cancelQuietDown -X POST`. A restore from an older snapshot would then have no way in, and the
-  operator decides.
+- No `raft.snap`: the key was not taken. Read what the operator wrote, and put the second document to
+  them again.
+- No `/work/scratch/drill`: the environment was reset. Start again at B1. Each of its steps can be
+  run twice.
+- An age key that stays refused: stop the drill, and `jcurl /cancelQuietDown -X POST`. No backup can
+  then be opened, and the operator decides.
 
 **B5. The cluster goes down.** **Can't be undone, and [asked
 already](#1-the-restore-drills-of-openbao):** the running cluster goes, and with it each write after
@@ -363,7 +323,7 @@ cexec iac sh /work/scratch/drill/inventory </dev/null | diff /work/scratch/drill
 
 **Reading:** `same`. A line that differs is a secret written since. Then take B2 again, and the
 operator types the age key for the new bundle, by a new document as in B3. B2 removes the old
-snapshot, so the script asks for that key alone, and of B4 only the last line is run after it.
+snapshot, so the script asks for the key again, and B4 follows it.
 
 Stop the nodes, the leader last, and keep each disk as a thin snapshot on its own Proxmox node:
 
@@ -442,7 +402,7 @@ shred -u /work/Ansible/tmp/openbao-backup-secret-id
 ```
 
 **Reading:** `bao-login` answers with its address, `srviac exit 0`, and `failed=0`. `approle login
-failed` or another exit code: steps 5 and 6 of §3, whose root token needs B3's line on a node first.
+failed` or another exit code: steps 5 and 6 of §3.
 Step 8 has nothing to do before the go-live.
 
 **B8. The proof.** The store, by version, then each consumer:
@@ -482,9 +442,8 @@ ssh ansible@srvvault1 'sudo rm /dev/shm/openbao-init.json'; rm -rf /work/scratch
 
 **B10. What is written down:**
 
-- `openbao.md` § Drill log: the date and the times of B5 to B8. §3 step 5 has the way of B3 and B4
-  already, marked "Not tried yet on this cluster": that mark goes, with what they showed to be
-  otherwise. What else proved wrong is corrected there.
+- `openbao.md` § Drill log: the date and the times of B5 to B8. What proved wrong in §3 is corrected
+  there. Its step 5 was tried on 2027-01-01 and has what that showed.
 - AnsibleSpecs `decisions.md` § OpenBao backup / DR: the bullet "Recovery drill" says that both
   drills were done, and when.
 - SOPs [`restore-drills.md`](../../../SOPs/sops/restore-drills.md): "Last drilled" and "Never
@@ -493,7 +452,7 @@ ssh ansible@srvvault1 'sudo rm /dev/shm/openbao-init.json'; rm -rf /work/scratch
 ### If it fails half-way
 
 Before B5's `qm destroy` nothing has changed: start the nodes that are stopped, `lvremove -y
-pve/keep-<id>`, close srvvault3 with B4's `sed`, and `jcurl /cancelQuietDown -X POST`.
+pve/keep-<id>`, and `jcurl /cancelQuietDown -X POST`.
 
 After it, mend what failed and go on where the cause is plain: a VM that Terraform can't create, or
 a converge that stops. The old disks wait. Otherwise the operator decides between another try and

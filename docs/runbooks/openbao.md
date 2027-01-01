@@ -266,9 +266,11 @@ and the latest backup's Raft snapshot is restored into it.
    must not be the leader: `standby` has to read `true` here, else
    take another node, in the blocks below too.
 
-   **Not tried yet on this cluster.** The restore drill tries it first
-   ([`secret-rotator-pre-go-live.md`](secret-rotator-pre-go-live.md),
-   steps B3 and B4).
+   **Tried on 2027-01-01,** with the cluster up: three of the keys in
+   Roboform made a root token on `srvvault3`, which was ended at once.
+   A script opened and closed the node as here, and made the token over
+   the API. The `bao` commands below were run on a test node of the same
+   version, 2.5.4.
 
    ```bash
    curl -s https://srvvault3.home:8200/v1/sys/health | jq .standby
@@ -281,10 +283,14 @@ and the latest backup's Raft snapshot is restored into it.
 
    `{"started":true,"progress":0,"required":3}` is right.
    `unsupported operation` means the line is not in the file, or the
-   node has not restarted. Then type one recovery key at each of the
-   three prompts; the last line must have `"complete":true`. If it
-   has not, start again: `bao operator generate-root -cancel`, the
-   `-init` line above, and this block with three different keys:
+   node has not restarted. systemd refuses a fourth start within a
+   minute, and the node then stays down: `sudo systemctl reset-failed
+   openbao`, and restart it again. Then type one recovery key at each
+   of the three prompts, in b64 or in hex; the last line must have
+   `"complete":true`. `root generation aborted` at the third means that
+   at least one of the three is wrong, and not which. Start again:
+   `bao operator generate-root -cancel`, the `-init` line above, and
+   this block with three different keys:
 
    ```bash
    for i in 1 2 3; do read -rsp "recovery key $i: " s; echo
@@ -296,7 +302,10 @@ and the latest backup's Raft snapshot is restored into it.
    rm /dev/shm/genroot.json /dev/shm/genroot-*.json
    ```
 
-   Close the node again. The `curl` must answer `405`:
+   Close the node again. Where no token was made, first run `bao
+   operator generate-root -cancel`: the leader keeps the attempt, and
+   the restart of this node doesn't end it. The `curl` must answer
+   `405`:
 
    ```bash
    ssh srvvault3 "sudo sed -i '/disable_unauthed_generate_root_endpoints/d' /etc/openbao/openbao.hcl && sudo systemctl restart openbao"
