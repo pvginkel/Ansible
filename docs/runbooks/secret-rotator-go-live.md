@@ -30,6 +30,12 @@ rotation as the rotator does it.
 - [The dry-run week](#the-dry-run-week)
 - [Going live](#going-live)
 
+**Where it stands, 2027-01-01.** Sections 1, 2, 3 and 5 are done, and W1 up to and with its merge. Each
+has its own note, and none of their blocks is run again. Next, once the operator has said yes to
+https://pilot.ginbov.nl/projects/secret-rotation/items/150: [section 4](#4--the-telegram-bot-and-its-chat)
+from its commit with the chat's id, W1 from [the stored header's
+removal](#w1--jenkins-mcps-header-becomes-a-template), then sections 6 and 7.
+
 ## Who does what
 
 **Agents run these steps.** That holds for this project alone, by the operator's ruling
@@ -169,6 +175,9 @@ image: read `IaC/IaC Docker Image`, which that build starts.
 
 ## 1 — The `rotator` AppRole and `kv/iac/rotator-approle`
 
+**Done on 2027-01-01.** The leaf is at version 1, and the AppRole has one secret_id. Don't run the
+first two commands again: each run without `--check` mints one more.
+
 The `openbao` converge declares the AppRole `rotator` and its policy, and mints the AppRole's first
 secret_id. It mints for `rotator` alone. The files it stages the credentials in go to tmpfs. Check
 first:
@@ -215,6 +224,9 @@ second run that changes nothing.
 
 ## 2 — The ServiceAccount and `kv/iac/rotator-k8s-token`
 
+**Done on 2027-01-01.** The Secret is `secret-rotator-token-92cjn`, and the leaf is at version 1. Don't
+run the block again: it makes one more token Secret.
+
 SecretRotator's `k8s/cluster-identity.yaml` declares the `secret-rotator` ServiceAccount, its binding
 to `cluster-admin`, and the Secret holding its long-lived token. Nothing reconciles it, so it is
 created once, by hand. The Secret has a `generateName` in place of a name, which `apply` refuses: the
@@ -247,6 +259,10 @@ echo "${#t} bytes"
   ```
 
 ## 3 — srviac's `secrets.yaml` entries
+
+**Done on 2027-01-01.** An `iac` container starts with the three entries. The first audit ended
+`528 finding(s) on 133 of 133 leaf(s); blocked: 1 leaf(s), 242 key(s); 0 key(s) never rotate`: 243
+`missing`, 284 `stale`, and the orphan below.
 
 Sections 1 and 2 come first: a `!bao` reference to a leaf that does not exist fails every `iac`
 container on srviac at its start, and every `IaC/*` job with it. So run this while no `IaC/*` build
@@ -392,6 +408,8 @@ Grafana token, and that build green through its last stage.
 
 ## 5 — The other hand-made tokens
 
+**Done on 2027-01-01:** all seven read `OK`, and the three GitHub tokens end on the day below.
+
 All seven hand-made tokens are stored since 2026-12-31. This checks them, section 4's again among them:
 
 ```sh
@@ -442,6 +460,10 @@ takes the oldest open `ANS` card that carries it as the standing card, and rewri
 
 ## W1 — jenkins-mcp's header becomes a template
 
+**Done on 2027-01-01 up to and with the merge,** HomelabAppsDeploy `403f198`. The leaf has all four keys
+since its version 2, and the Secret is built from `user` and `token`, byte for byte what it was. Jenkins
+and jenkins-mcp didn't restart. What is left starts at "Can't be undone" below.
+
 This goes before section 6. The seed has no entry for the header that jenkins-mcp's leaf stores as
 `authorization`, so section 6 would give it the leaf's kind, `random`. That kind is already on, and its
 first live night would replace the header jenkins-mcp sends to Jenkins.
@@ -475,7 +497,9 @@ cd /work/HomelabAppsDeploy && git fetch -q && git switch -q main && git pull -q 
   && kc project test jenkins && git push origin main && git log -1 --format=%H
 ```
 
-Follow it with `track_build.py --deploy HomelabAppsDeploy main <sha>`, then:
+Follow it with `track_build.py --deploy HomelabAppsDeploy main <sha>`, `<sha>` the merge's: of a commit
+on top of it that touches no app, the command says `nothing to wait for` while the merge still syncs.
+Then:
 
 ```sh
 cd /work/Ansible && . scripts/rotator-agent.sh
@@ -578,7 +602,9 @@ It lists each leaf it would write, then under it one line per write:
   unchanged, 3 absent from the store, 0 live leaf(s) not in the seed`, on one line: every leaf of the
   seed's 174 but the three absent ones, since none holds an entry yet. Two things can change it. If the
   operator has entered their password already, it is 172 to patch and 2 absent. If
-  `jenkins/kubecoder-test-bot` is in the store, 1 live leaf isn't in the seed.
+  `jenkins/kubecoder-test-bot` is in the store, 1 live leaf isn't in the seed. Both were so on
+  2027-01-01, when a dry run after W1's merge ended `would patch (dry run; --apply writes) 172 leaf(s),
+  40 of them new marker leaves; 0 unchanged, 2 absent from the store, 1 live leaf(s) not in the seed`.
 - `absent from the store` names a seed leaf the store lacks. Three are expected, stored in the dry-run
   week: `eso/prd/infra-statistics/prd/jenkins`, by [`jenkins-token`](secret-rotator-kinds.md#jenkins-token)'s
   preparation, `rotator/oidc-auth-client`, by [`keycloak-client`](secret-rotator-kinds.md#keycloak-client)'s,
