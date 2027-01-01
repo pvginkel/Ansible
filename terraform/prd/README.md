@@ -6,13 +6,13 @@ Single root module managing every adopted production VM. The inventory of VMs li
 
 ```
 terraform/prd/
-├── main.tf                  # `module "vm"` call into ../modules/managed-vm with for_each = local.vms; from-scratch resources (image download, host keys, cloud-init snippets, known_hosts.d/prd) gated on `from_scratch = true` per VM.
+├── main.tf                  # `module "vm"` call into ../modules/managed-vm with for_each = local.vms; from-scratch resources (image download, host keys, cloud-init snippets) gated on `from_scratch = true` per VM.
 ├── vms.tf                   # local.vms — the per-VM inputs (vmid, smbios uuid, disks, NICs, tags, etc.).
 ├── cloud-init.yaml.tftpl    # cloud-init template for from-scratch VMs (creates ansible user, pins SSH host key, installs qemu-guest-agent).
 ├── variables.tf             # Provider inputs only (username, password, endpoint).
 ├── providers.tf             # bpg/proxmox provider config (incl. SSH for snippet uploads).
-├── versions.tf              # Provider name bindings: bpg/proxmox + tls + local.
-├── outputs.tf               # vm_ids and nic_macs maps, keyed by VM name.
+├── versions.tf              # Provider name bindings: bpg/proxmox + tls + homelab.
+├── outputs.tf               # vm_ids, nic_macs and host_pubkeys maps, keyed by VM name.
 └── terraform.tfvars.example # Template for terraform.tfvars (gitignored).
 ```
 
@@ -44,7 +44,7 @@ See [`docs/runbooks/proxmox-credentials.md`](../../docs/runbooks/proxmox-credent
 
 **Building a VM from scratch** (set `from_scratch = true` on the entry):
 
-The from-scratch shape generates a per-VM SSH host keypair (`tls_private_key`), uploads a cloud-init snippet to the VM's `pve_node`, downloads the Ubuntu cloud image once per node, and writes `ansible/files/known_hosts.d/prd` with one entry per from-scratch VM. The module wires `initialization { user_data_file_id = ... }` onto the VM and stamps the cloud image as `scsi0`'s `file_id`. No SMBIOS UUID is pinned (bpg generates one on first apply); MACs are deterministic from `vm_id`.
+The from-scratch shape generates a per-VM SSH host keypair (`tls_private_key`), uploads a cloud-init snippet to the VM's `pve_node`, and downloads the Ubuntu cloud image once per node. The output `host_pubkeys` has each from-scratch VM's public host key, for the first connection before the VM has its SSH host certificate. The module wires `initialization { user_data_file_id = ... }` onto the VM and stamps the cloud image as `scsi0`'s `file_id`. No SMBIOS UUID is pinned (bpg generates one on first apply); MACs are deterministic from `vm_id`.
 
 To touch a single VM during plan/apply, give all three of its targets:
 
@@ -65,4 +65,4 @@ Terraform never destroys a VM in this root. `managed-vm`'s VM resource carries `
 
 ## State
 
-`terraform.tfstate` is local-only on the operator workstation today. The future production execution model commits state to a dedicated git repo per `decisions.md`.
+The `terraform-backend-git` http backend (`backend.tf`) keeps the state, encrypted, in the git repo `pvginkel/TerraformState`. See `decisions.md`, "Terraform state via `terraform-backend-git`".
