@@ -522,14 +522,14 @@ seed leaf's custom metadata exactly the layout of design §5: one `rotation_<key
 and nothing else. It also creates the 40 marker leaves: `rotator/approle/*` and `rotator/bootstrap/*`,
 six each, and the 28 `rotator/terraform/*` of [`terraform`](secret-rotator-kinds.md#terraform).
 
-The counts of this section are those of the seed at SecretRotator 0b8abcf: 174 leaves, 40 of them
+The counts of this section are those of the seed at SecretRotator b0c8bcb: 174 leaves, 40 of them
 marker leaves. Check that `prd` still carries that seed:
 
 ```sh
 git -C /work/SecretRotator fetch -q && git -C /work/SecretRotator log -1 --format=%h origin/prd -- src/secret_rotator/seed.yaml
 ```
 
-**Reading:** `0b8abcf`. Another hash is a seed change since: stop, and have
+**Reading:** `b0c8bcb`. Another hash is a seed change since: stop, and have
 [the pre-go-live runbook's
 counts](secret-rotator-pre-go-live.md#5-the-counts-and-lists-and-the-seed-kept-still) made first. They set this hash.
 
@@ -592,7 +592,7 @@ It lists each leaf it would write, then under it one line per write:
   which the operator stores by hand. Leave it: its entry joins the seed after this section, with an apply
   of its own, and nothing waits for it. Any other is a leaf that somebody added since the counts were
   made. It waits in the same way, by [the pre-go-live runbook's
-  rule](secret-rotator-pre-go-live.md#the-counts): name it in the report.
+  rule](secret-rotator-pre-go-live.md#the-rule): name it in the report.
 - `no kind in the seed, no entry: <leaf>#<key>` or `named in the seed, not held by the leaf:
   <leaf>#<key>` names a key on which the seed and the leaf disagree: fix the seed first. The first is a
   key the apply writes no entry for, which the audit then reports as `missing`. The second is a seed key

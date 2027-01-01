@@ -11,7 +11,7 @@ order, one at a time:
    the seed, so they come before the counts.
 4. [The SSH host CA](#4-the-ssh-host-ca).
 5. [The counts and lists, and the seed kept still](#5-the-counts-and-lists-and-the-seed-kept-still).
-   The last change to the seed until section 6 of the go-live is done.
+   Done. Nobody changes the seed until section 6 of the go-live is done.
 6. [The gate](#6-before-section-1-of-the-go-live).
 
 An agent runs every step without the mark **The operator's**, by the
@@ -649,6 +649,16 @@ a bring-up of the cluster.
 
 ## 5. The counts and lists, and the seed kept still
 
+**Done on 2027-01-01,** from the seed that `prd` carries since that day, SecretRotator `b0c8bcb`: 174
+leaves, 40 of them markers. Every passage below has the numbers and the lists of that seed, and section 6
+of the go-live has its hash. On that day OpenBao had nothing left of what had to be out of it but the
+three age keys. The block of the counts printed 284 keys, the seed's 282 with those three, less one: until
+W1, jenkins-mcp's leaf has `authorization` in place of `token` and `user`.
+
+What is left of this section is [the rule](#the-rule), whose check is run twice more. The rest stands for
+when that check reads a line: then all of it is done again, and this note gets the new day, hash and
+numbers.
+
 **Waits on** section 3, on every other change to the seed that is under way, and on the deletes that
 [this check](#what-has-to-be-out-of-openbao-first) shows. The runbooks hold numbers and lists taken
 from SecretRotator's seed. They are derived again from the seed that `prd` carries. Everything here
@@ -797,7 +807,9 @@ grep -nE '^ *(for [a-z]+ in |for repo, file|tfwatch |\| `)|absent from the store
 **The hash goes in last.** Once every passage is right, section 6 of the go-live gets the hash that
 the block above printed.
 
-**The rule.** From here until section 6 of the go-live is done, nobody changes the seed. A leaf that
+#### The rule
+
+From here until section 6 of the go-live is done, nobody changes the seed. A leaf that
 somebody adds to OpenBao meanwhile waits. Check it before section 1 of the go-live and again before
 its section 6, with the hash that section 6 names:
 
@@ -819,7 +831,7 @@ The go-live starts once all of this holds:
 
 - Sections 1 to 5 above are done. The old line of section 4 may still wait for its five days. The
   go-live doesn't need it gone.
-- The check of [the rule](#5-the-counts-and-lists-and-the-seed-kept-still) reads nothing.
+- The check of [the rule](#the-rule) reads nothing.
 - The question to the operator is ready for what sections 1 to 7 of the go-live can't undo: section 4
   publishes the Telegram group's chat id in SecretRotator, W1 removes the stored header from
   jenkins-mcp's leaf, and section 6 removes the old annotations and notes from every leaf. The branch
