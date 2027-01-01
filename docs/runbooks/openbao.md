@@ -242,7 +242,7 @@ and the latest backup's Raft snapshot is restored into it.
 
    **Not tried yet on this cluster.** The restore drill tries it first
    ([`secret-rotator-pre-go-live.md`](secret-rotator-pre-go-live.md),
-   step B2).
+   steps B3 and B4).
 
    ```bash
    curl -s https://srvvault3.home:8200/v1/sys/health | jq .standby
@@ -256,7 +256,9 @@ and the latest backup's Raft snapshot is restored into it.
    `{"started":true,"progress":0,"required":3}` is right.
    `unsupported operation` means the line is not in the file, or the
    node has not restarted. Then type one recovery key at each of the
-   three prompts; the last line must have `"complete":true`:
+   three prompts; the last line must have `"complete":true`. If it
+   has not, start again: `bao operator generate-root -cancel`, the
+   `-init` line above, and this block with three different keys:
 
    ```bash
    for i in 1 2 3; do read -rsp "recovery key $i: " s; echo
@@ -567,11 +569,11 @@ failed shutdown and why the last one failed. Telegram says nothing of
 it.
 
 - To take it down sooner, shut it down by hand. The next nightly run
-  finds it stopped and takes it off the card.
+  that is no dry run finds it stopped and takes it off the card.
 - To use it, shut it down and start it again first. The rotator leaves
   running a VM that somebody started after its failed shutdown. One
-  only left running goes down at the next nightly run, whoever is
-  using it by then.
+  only left running goes down at the next nightly run that is no dry
+  run, whoever is using it by then.
 
 Its state is in Prometheus too. At its end, every nightly run,
 `run <leaf>`, `stamp` and `secret-rotator ui` push the run state (each
