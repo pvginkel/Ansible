@@ -7,8 +7,8 @@ order, one at a time:
    exist in OpenBao alone, so its restore is proven first.
 2. [A token of its own for each secret that shares
    one](#2-a-token-of-its-own-for-each-secret-that-shares-one). Done: neither pair shares one.
-3. [The missing facts in the notes](#3-the-missing-facts-in-the-notes). Done but for two facts. The
-   notes are in the seed, so they come before the counts.
+3. [The missing facts in the notes](#3-the-missing-facts-in-the-notes). Done. The notes are in
+   the seed, so they come before the counts.
 4. [The SSH host CA](#4-the-ssh-host-ca).
 5. [The counts and lists, and the seed kept still](#5-the-counts-and-lists-and-the-seed-kept-still).
    The last change to the seed until section 6 of the go-live is done.
@@ -528,9 +528,9 @@ before](https://github.com/pvginkel/Ansible/blob/d1def94/docs/runbooks/secret-ro
 
 ## 3. The missing facts in the notes
 
-**Done on 2026-12-31, but for two facts that only the operator can look up:** the names of four
-OpenAI projects, and the Mouser account. The go-live doesn't wait on them: until they are filled in,
-the key's note or its catalog row says where the fact is found.
+**Done on 2027-01-01: every key below has its fact.** The operator looked up two kinds of them, the
+names of OpenAI's projects and the Mouser account. The vendors' own answers gave the rest on
+2026-12-31.
 
 When a `manual` key falls due, its prompt shows the standard steps of its type and the key's note.
 These keys lacked a fact that the steps ask for. The list is entry A2 of slice 054's close-out, held
@@ -542,11 +542,11 @@ asked.
 | `eso/prd/argocd-hooks/git#token`, `eso/prd/kubecoder/{dev,prd}/github-token#token`, `iac/tf-backend#github_token` | classic, and the scopes | GitHub's header `x-oauth-scopes` |
 | `eso/prd/fieldnotes/prd/store-token#token`, `eso/prd/git-sync/prd/github#token` | fine-grained, the repositories, the permissions, and the expiry | a read of each permission's own route, which GitHub answers with 200 or 403; for a write to Contents, `<repo>.git/info/refs?service=git-receive-pack` |
 | `eso/prd/kubecoder/{dev,prd}/bot-token#token`, `eso/prd/newsfilter/prd/telegram#bot-token`, `eso/prd/prometheus/prd/telegram#bot_token`, `eso/prd/telegram-mcp/prd/telegram#bot-token`, `rotator/telegram#token`, `eso/prd/notifications/prd/registrations#kerstdiner-telegram-bot-token` | the bot's @username | Telegram's `getMe` |
-| `eso/prd/{electronics-inventory,intercom,newsfilter,recipe-import}/prd/openai#api_key`, `eso/prd/kubecoder/prd/catalog#openai-api-key`, `jenkins/openai-ci-cd#api_key` | the project's id, and the permissions, All; **the project's name is open** | OpenAI's header `openai-project`; for the permissions, a read or an empty request of each group of its API |
+| `eso/prd/{electronics-inventory,intercom,newsfilter,recipe-import}/prd/openai#api_key`, `eso/prd/kubecoder/prd/catalog#openai-api-key`, `jenkins/openai-ci-cd#api_key` | the project, and the permissions, All | OpenAI's header `openai-project` for the project's id, and the operator for its name, on the project's General page in OpenAI's settings; for the permissions, a read or an empty request of each group of its API |
 | `eso/prd/kubecoder/prd/catalog#grafana-api-key` | the service account and its role | Grafana's `/api/user` and its list of service accounts |
 | `eso/prd/media/prd/gluetun-wg#config` | the TorGuard server and settings; no port is forwarded | the config, and gluetun's firewall, which lets nothing in from the tunnel |
 | `eso/prd/media/prd/mydownloads-tvdb#tvdb-api-key` | the account | TheTVDB's `/v4/user` |
-| `eso/prd/electronics-inventory/prd/mouser#search_api_key` | **the account, open** | the operator, on Mouser's site; its API doesn't name it |
+| `eso/prd/electronics-inventory/prd/mouser#search_api_key` | the account | the operator; Mouser's API doesn't name it |
 | `eso/prd/recipe-import/prd/trello#api_key` and `#token`, `eso/prd/trello-mcp/prd/trello#api-key` and `#token` | the Power-Up, and the account that allowed the token | Trello's page `/1/authorize` for the key, `/1/members/me` for the token |
 | `eso/prd/sonos-controller/prd/plex#token` | the account, and the device that holds the token | Plex's `/api/v2/user` and `/api/v2/devices` |
 | `jenkins/grafana-api#token` | the service account | Grafana's `/api/user` |
@@ -566,23 +566,8 @@ ends the old token:
 - SecretRotator is public. So the account names, the bots' usernames and the TorGuard server stay
   out of the seed, and the note says that AnsibleSpecs `secret-rotation/catalog.md` names them.
 
-An entry holds at most 512 bytes. The tests refuse a longer one:
-
-```sh
-cd /work/SecretRotator && kc project lint root && kc project test root
-```
-
-Commit both repositories, push them, and follow SecretRotator's build:
-
-```sh
-cd /work/SecretRotator && track_build.py IaC/SecretRotator --hash "$(git rev-parse HEAD)" --wait-downstream
-git ls-remote --heads origin main prd
-```
-
-**Reading:** `IaC/SecretRotator` and `IaC/IaC Docker Image` are green, and `main` and `prd` name the
-same commit. The notes reach OpenBao with section 6 of the go-live.
-
-Slice 054's V12 is settled there as well, after section 6.
+The notes reach OpenBao with section 6 of the go-live. Slice 054's V12 is settled there as well,
+after section 6.
 
 ## 4. The SSH host CA
 
