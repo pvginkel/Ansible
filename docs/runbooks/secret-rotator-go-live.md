@@ -38,8 +38,9 @@ writes, and passing a secret from one place to another unseen. Ansible's `CLAUDE
 rules for all other work.
 
 **The operator's** steps carry that mark, with what they do and what they report. In this runbook
-one is left that must be done, their entry of a password in [the dry-run
-week](#the-dry-run-week): their sitting of 2026-12-31 made the tokens and the Keycloak clients.
+two are left that must be done: their opening of the first backup in [section
+7](#7--iacscheduled-secret-rotation), and their entry of a password in [the dry-run
+week](#the-dry-run-week). Their sitting of 2026-12-31 made the tokens and the Keycloak clients.
 Theirs again are a token that turns out wrong (sections 4 and 5), the few steps marked in
 the other three runbooks, and always the promotion of KubeCoder: only the operator runs
 `KubeCoder/Promote-PRD`.
@@ -121,7 +122,7 @@ the session.
 | `Start it? [y/N]` | `y`, once its steps are the ones the runbook gives |
 | `[r]etry, [a]bort, [d]etails or e[x]it?` | `d` first. Then `r` once the cause is gone, or `a` and `y` to roll back |
 | `[r]esume, [a]bort or e[x]it?` | `r`: a plan left in flight goes on |
-| `Is <holder> gone? Break its lock?` | `y` only when that holder runs nowhere: no build of the job, and no `iac` container in `on_srviac 'sudo docker ps' </dev/null` |
+| `Is <holder> gone? Break its lock?` | `y` only when that holder runs nowhere. It names its container: `<command> on <id>, pid <n>`. It is gone when `on_srviac 'sudo docker ps -q' </dev/null` doesn't list that `<id>`. This run's own container is always in that list |
 | `[r]eveal, [d]one, …` | never `r`, which here shows a secret. `d` once the step's work is done |
 
 - **Done** is the line `Done: <keys> of <leaf> rotated.` The exit code doesn't tell: it is 0 for a
@@ -134,8 +135,11 @@ the session.
   no backup.
 - **A plan that restarts KubeCoder's controller** may restart the environment the agent works in.
   Queue a resume nudge first (`queue_resume_nudge`), and call `rwait` again after the resume.
-- **While a plan waits for an answer it holds the rotator's lock.** A nightly run that starts then,
-  at 05:30 UTC, does nothing.
+- **While a plan runs, and while it waits at a step of the operator's, it holds the rotator's
+  lock.** A nightly run that starts then, at 05:30 UTC, rotates nothing and takes its backup alone.
+- **At `Start it?`, `[r]esume, …` and `[r]etry, …` no lock is held.** A nightly run that starts then
+  rotates whatever is due, and leaves only a leaf alone whose plan is in flight. So leave no plan at
+  one of these prompts over 05:30 UTC.
 - The operator can look in with `ssh -t ansible@srviac tmux -L agent attach -t rotate`.
 
 **A live check** is a criterion of a delivered slice that only the live system could show. `Settles:`
@@ -155,12 +159,13 @@ The `iac` image that srviac pulls carries SecretRotator's `prd`:
 ```sh
 cd /work/Ansible && . scripts/rotator-agent.sh
 git -C /work/SecretRotator ls-remote --heads origin prd main
-srviac 'command -v secret-rotator; secret-rotator stamp --help | tail -n 1'
+srviac 'command -v secret-rotator; "$py" -c "from secret_rotator import provenance; print(provenance.source())"'
 ```
 
-**Reading:** two lines with the same commit. Then `/usr/local/bin/secret-rotator`, and the help of
-`--clear-expires-at`. Two commits: a build of SecretRotator is running or red. Read
-`IaC/SecretRotator` first.
+**Reading:** two lines with the same commit. Then `/usr/local/bin/secret-rotator`, and `commit
+<sha>`, the one the image has, which is that commit again. Two commits in the first two lines: a
+build of SecretRotator is running or red. Read `IaC/SecretRotator` first. Another commit in the
+image: read `IaC/IaC Docker Image`, which that build starts.
 
 ## 1 — The `rotator` AppRole and `kv/iac/rotator-approle`
 
@@ -402,7 +407,8 @@ cd /work/Ansible && scripts/rotator-token.py --check all
 | `github-deploy` | `rotator/terraform/credentials` | `which ends: <date>`, `it is limited to no list`, `it has none of the other permissions that GitHub shows` |
 | `github-ansible` | `rotator/ssh-key/credentials` | `which ends: <date>`, then `it can write to Ansible` |
 
-Note the date each GitHub token ends: section 6 stamps it. The script tests `github-deploy` on
+Each GitHub token ends at `2027-12-30 23:00:00 UTC`, and section 6 stamps it with 2027-12-30. One
+that was made again since ends on another day: note it. The script tests `github-deploy` on
 `Fieldnotes`, because that is private and no deploy repo.
 
 The run finds its standing card, and tags a new one, only through tags its token sees. `Rotator
@@ -560,9 +566,10 @@ It lists each leaf it would write, then under it one line per write:
   `rotator/terraform/*` markers `terraform`.
 - Each `rotator/terraform/*` marker reads `create  marker leaf, data key <key>`, then `add
   rotation_<key>={"kind":"terraform","interval":"14d","args":{"repo":"pvginkel/<Repo>",
-  "path":"<path>","app":"<app>","keeper":"<keeper>","secret":"<app>/<Secret>"},"activate":"none"}`, on
-  one line, `<Repo>` and `<path>` those of the kind's table. The apply leaves the markers unstamped: the
-  kind's stagger stamps them.
+  "path":"<path>","app":"<app>","keeper":"<keeper>","secret":"<app>/<Secret>"},"activate":"none"}`,
+  on one line, `<Repo>` and `<path>` those of the kind's table. The apply leaves the markers
+  unstamped: the kind's stagger stamps them. A marker that the seed holds at `never` reads
+  `"interval":"never"`, and its entry ends in `"notes":"…"`.
 - The last line, before the operator's sitting of 2026-12-31, was to read `would patch (dry run;
   --apply writes) 148 leaf(s), 32 of them new marker leaves; 0 unchanged, 8 absent from the store, 4
   live leaf(s) not in the seed`: every leaf of the seed's 156 but the eight absent ones, since none
@@ -635,9 +642,11 @@ takes the leaf's default manual: iac/tf-backend#age_public_key
 - **Nobody renews them.** Once `manual` is on, the card, Telegram and the operator's screen have them among
   the manual rotations that are due. Leave those lines alone: production's KubeCoder encrypts the states
   with its copy until that promotion, and a state encrypted to another key can't be read back.
-- **Once they are out of OpenBao, the apply runs once more.** Until it has, the audit reports the entry of
-  each as `stale`. It removes `rotation_age_public_key` from the one leaf and
-  `rotation_tf-backend-age-public-key` from the other two, and the lines above are gone.
+- **Once they are out of OpenBao, the apply runs once more.** Until it has, the audit reports the
+  entry of each as `stale`. It removes `rotation_age_public_key` from the one leaf and
+  `rotation_tf-backend-age-public-key` from the other two, and the lines above are gone. How they
+  are taken out, and what is looked at first, is the first action of slice 063's close-out report.
+  It settles that slice's V14.
 
 **The stamps.** A key without a stamp is due at once. Stamp every key that sections 1 to 5 and the
 operator's sitting wrote, each with the date of its value, so that none is due on the day it was made. A
@@ -653,16 +662,19 @@ stamp shared/wifi-iot password
 srviac 'secret-rotator stamp eso/prd/kubecoder/prd/catalog ssh-key-pve --rotated-at 2026-12-30'
 ```
 
-- The three GitHub tokens expire. `<date>` is the one section 5 read, and their keys fall due 7 days
-  before it:
+- The three GitHub tokens end on 2027-12-30, at 23:00 UTC. The stamp takes that day, in UTC, and
+  their keys fall due 7 days before it:
 
   ```sh
   cd /work/Ansible && . scripts/rotator-agent.sh
-  for l in github terraform/credentials ssh-key/credentials; do srviac "secret-rotator stamp rotator/$l token --expires-at <date>"; done
+  for l in github terraform/credentials ssh-key/credentials; do srviac "secret-rotator stamp rotator/$l token --expires-at 2027-12-30"; done
   ```
 
+  A token that was made again since ends on another day. Leave it out of the loop, and stamp it
+  alone with the day that section 5 read.
+
 - `shared/wifi-iot` and `ssh-key-pve`, root's key for the PVE nodes and the router, were renewed by hand
-  on 2026-12-31 and 2026-12-30. The second's date is written out, since that leaf's version moves with
+  on 2026-12-30. The second's date is written out, since that leaf's version moves with
   each of the catalog's other keys. A key of the kinds `manual` and `external` that was renewed by hand
   since gets its stamp here too, with its day.
 
@@ -798,8 +810,8 @@ curl -s http://prometheus.home/api/v1/query --data-urlencode 'query=(backup_serv
 
 **Reading.**
 
-- The last line of each folder is the file that the console names, `<time>_openbao-backup.tgz.age` and
-  `<time>_secrets.yaml.age`, from the minutes of the run. `srviac-secrets` has this one alone.
+- The last line of each folder is from the minutes of the run: `<time>_openbao-backup.tgz.age`, and
+  `<time>_secrets.yaml.age`, the one that the console names. `srviac-secrets` has this one alone.
 - Both streams have nearly 52 hours left. From now on two nights without a backup raise `BackupOverdue`.
 
 **`iac` starts from such a file.** The rotator renders it once more with its own login, in the memory of
@@ -824,9 +836,33 @@ EOF
   running` is the container's own state backend, which serves this start too.
 - `3`, the rotator's three entries, which only the file can have given, and `exit 0`.
 
-**The cold boot's page.** The first backup is there, so the passage for the time before it goes:
-delete the section `Before the rotator's first run` from [`iac-cold-boot.md`](iac-cold-boot.md), commit
-and push.
+**The first file, opened with the real key. The operator's,** once: nobody has opened a file of
+`srviac-secrets` with the backups' age key yet, and a cold boot rests on it. First read how many
+entries it must have. This prints the number alone:
+
+```sh
+cd /work/Ansible && . scripts/rotator-agent.sh
+on_srviac "sudo grep -cE '^ *- (name|path):' /etc/iac/secrets.yaml" </dev/null
+```
+
+The operator then does [step 1 of the cold boot](iac-cold-boot.md#1--decrypt-the-newest-backup), in
+a bash shell on wrkdev or in an Ansible environment, up to its first **Reading** and no further. It
+touches nothing on srviac:
+
+1. They download the newest `<UTC time>_secrets.yaml.age` from `Homelab Backups/srviac-secrets` on
+   Google Drive to that machine, in an environment under `/work/scratch`, where the shell gets that
+   step's `age` function too.
+2. They set `file=` to it, paste the block, and paste the line `AGE-SECRET-KEY-1…` from RoboForm at
+   its prompt, which shows nothing of it.
+3. They read `<n> entries`, the number above. `no identity matched any of the recipients`: the key
+   in RoboForm is not the backups' key. That goes before everything else, since no backup opens
+   then.
+4. They run `unset age_key; rm "$file"`, and report the number or the error.
+
+**The pages for the time before it.** The first backup is there. Delete the section `Before the
+rotator's first run` from [`iac-cold-boot.md`](iac-cold-boot.md), and in
+[`backup-freshness.md`](backup-freshness.md) the sentence that the folder of `srviac-secrets` is
+empty until the first nightly run. Commit and push.
 
 **The alert.** `SecretRotatorStale` has a silence since before the go-live, because no nightly run had
 pushed yet. Left in place, it hides the one alert that says the nightly job stopped. A few minutes after
@@ -855,19 +891,22 @@ gapi /api/dashboards/uid/secret-rotation | jq -r '.dashboard.panels[] | .targets
 
 **Reading.**
 
-- Each series of the groups `state`, `audit` and `nightly`, counted.
+- Each series of the groups `state`, `audit` and `nightly`, counted. `secret_rotation_status` isn't
+  among them before the first live night: a dry run gives no leaf a status.
 - One Prometheus datasource, the only one the dashboard's variable `datasource` can take. Then one
-  `success` per query of the dashboard. A query with `0` results is a panel without data: `Leaf statuses`
-  has some from the first run, and the keys' last rotation has the stamps of section 6.
+  `success` per query of the dashboard. A query with `0` results is a panel without data. In dry run
+  that is right for the two on `secret_rotation_status`, and for the audit's findings when there are
+  none. The keys' last rotation has the stamps of section 6.
 
 **Settles:**
 
 - slice 064's V15: the first run backed up both parts, from its minutes and named in its output,
   `BackupOverdue` watches the new stream, and `iac-impl` starts from a file that the rotator rendered with
   its own login;
-- slice 046's V02, the run's series in the Pushgateway, pushed from srviac; V11, the dashboard under its
-  uid in its folder, its datasource variable on prd's Prometheus; and V01, the dashboard shows when each
-  key last rotated, which is due and which failed;
+- slice 046's V02, the run's series in the Pushgateway, pushed from srviac; and V11, the dashboard
+  under its uid in its folder, its datasource variable on prd's Prometheus. V01, the dashboard shows
+  when each key last rotated, which is due and which failed, waits for the first live night, when
+  `Leaf statuses` lists the leaves that rotated;
 - slice 045's V09: from srviac's `iac` container the rotator logged in to OpenBao with its AppRole, read
   the prd cluster with its token, and posted to YouTrack and Telegram.
 
@@ -984,8 +1023,13 @@ One kind goes on per commit and per night, each after a clean night, by design r
   https://pilot.ginbov.nl/projects/secret-rotation/project/blocks/D3.
 - **The five that are asked first,** and what the answer on the others covers:
   https://pilot.ginbov.nl/projects/secret-rotation/project/blocks/D4.
-- **`terraform` waits** for the slice that teaches the rotator a stage which reaches production only by a
-  promotion. While it isn't done, the Ceph kinds go on before it.
+- **Four kinds wait for something** beside a clean night. Each one's section has how it is read:
+  - `ssh-key`: the newest `IaC/Scheduled Drift` is green.
+  - `approle`: its check on the dev cluster, with srvk8sdev up, holds.
+  - `jenkins-job-token`: IoTSupport's architecture trigger is mended, by its card in YouTrack's
+    project `IS`.
+  - `terraform`: slice 078 is done, which teaches the rotator a stage that reaches production only
+    by a promotion. While it isn't, the Ceph kinds go on before it.
 - **A kind that can't go on yet** is passed over, and the next one takes the night. Within a group the
   order is free.
 - `kinds_enabled` gates the nightly run alone. `secret-rotator run <leaf>` and the UI run a kind's plan
@@ -1004,7 +1048,7 @@ cd /work/Ansible && . scripts/rotator-agent.sh
 jcurl "/job/IaC/job/Scheduled%20Secret%20Rotation/lastBuild/api/json?tree=number,result,timestamp" | jq -c '{number, result, at: (.timestamp / 1000 | todate)}'
 night > /tmp/night.txt; grep -m 2 '^secret-rotator run, ' /tmp/night.txt
 grep -E '^(── |due: |error: |the lock |backup: |card: |telegram: |metrics: |[0-9]+ (finding|plan)\(s\))' /tmp/night.txt
-grep -E '^    (rotated|skipped|not started|not retried|cannot be built|error|✗|srvk8sdev)' /tmp/night.txt | sort | uniq -c
+grep -E '^    (rotated|skipped|not started|not retried|cannot be built|error|✗|srvk8sdev|wrk)' /tmp/night.txt | sort | uniq -c
 k -n argocd-prd get applications -o json | jq -r '.items[] | select(.status.sync.status != "Synced" or .status.health.status != "Healthy") | "\(.metadata.name) \(.status.sync.status) \(.status.health.status)"'
 k -n prometheus-prd exec prometheus-prd-alertmanager-0 -c alertmanager -- amtool --alertmanager.url=http://localhost:9093 alert query 'alertname=~SecretRot.*'
 ```
@@ -1035,10 +1079,10 @@ A kind whose plans were all skipped has not proved itself, so the next kind wait
 itself stands, and every nightly run tries again. Shut it down by hand to have it sooner
 ([`openbao.md`](openbao.md) §5).
 
-**The environments.** A plan that renews a key of KubeCoder's catalog restarts its stage's controller. Since
-2026-12-31 the controller then restarts the running environments that hold a value which has changed, at
-once, and leaves the others alone. After such a night, read
-[which environments restarted](secret-rotator-kinds.md#which-environments-restarted).
+**The environments.** A plan that renews a key of KubeCoder's catalog, or the bearer of its MCP
+server, restarts its stage's controller. Since 2026-12-31 the controller then restarts the running
+environments that hold a value which has changed, at once, and leaves the others alone. After such a
+night, read [which environments restarted](secret-rotator-kinds.md#which-environments-restarted).
 
 **One known gap after a night:** an environment that starts just after a renewal can get the old value from
 a node that lags. KubeCoder then counts it as up to date. It shows as a refused token in that one
@@ -1053,17 +1097,24 @@ environment, and a restart of that environment by hand mends it. KubeCoder's
    rolled back only in part, where a consumer stayed down, or where the same fault would hit the plans of
    other leaves. Then stop the job now, [§ The stops](#the-stops), and commit `paused: true` for as long as
    it takes.
-2. **Read what the run left.** Its last word on a failed plan is in the console and in Telegram:
-   - `The run rolls it back; the leaf is due again.`, and the digest has it as `rolled back`: the old
-     credential stands, and the next night tries again. After three failed nights in a row the leaf waits
-     until the standing card is closed.
-   - `It is not rolled back: <why>. It stays stopped: secret-rotator run <leaf> takes it up.`: the plan is
-     in flight, and no later night touches the leaf. Mend the cause, then take it up as
-     [a plan run by hand](#how-an-agent-runs-a-step).
-   - `Its rollback stopped part-way`: old and new are mixed. This one goes first. Mend the cause, then the
-     same command continues the rollback.
-   - `The nightly run found kv/rotator/lock held by …`: nothing ran. The holder is a plan left waiting by
-     hand, or a build that died. Finish or break it with `secret-rotator run <leaf>` of the plan it names.
+2. **Read what the run left.** The console has a `✗` line with the error under it, and after it a
+   line `undo: <step>` for each step that was rolled back. How the plan stands now is on the
+   standing card, under **Rotations**, and in the operator's Telegram:
+   - The card: `failed, rolled back, due again`. Telegram: `The run rolls it back; the leaf is due
+     again.` The old credential stands, and the next night tries again. After three failed nights in
+     a row the leaf waits until the standing card is closed.
+   - The card: `its <kind> plan of <keys> is failed at <step>, stopped`, and no `undo:` line in the
+     console. Telegram: `It is not rolled back: <why>.` The plan is in flight, and no later night
+     touches the leaf. Mend the cause, then take it up as [a plan run by
+     hand](#how-an-agent-runs-a-step).
+   - The same line on the card, its error starting with `rollback: `, and in the console `✗ undo:
+     <step>` or `✗ again: <step>`. Telegram: `It stays stopped part-way`. Old and new are mixed.
+     This one goes first. Mend the cause, then the same command continues the rollback.
+   - `failed-activation` in place of `failed`: the step that failed was a sync or a restart.
+   - The console: `the lock is held: <holder> holds it since <time> for the <plan>`. Without a `── `
+     line before it nothing ran, else no plan after it did. The holder is a plan left waiting by
+     hand, or a build that died. Finish or break it with `secret-rotator run <leaf>` of the plan it
+     names.
    - `backup: <part> is not uploaded: <why>`, on the card under **Backup** and in Telegram as `The backup
      failed, and the next run takes it again:`. What the night rotated stands, and the newest backup misses
      it until the next run. Mend the cause before that

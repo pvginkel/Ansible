@@ -182,8 +182,10 @@ file is in place, so that it starts says nothing about OpenBao.
 As soon as OpenBao answers. In a whole-cluster recovery that is at step 6 of
 [`openbao.md`](openbao.md#3--whole-cluster-loss) §3, which has to see srviac log in.
 
+The dot in `.bao` stands for the `!`, which an interactive bash would expand:
+
 ```bash
-on "sh -c 'cd /etc/iac && mv secrets.yaml.pre-cold-boot secrets.yaml && ls -l && grep -c \"^[^#]*!bao \" secrets.yaml'" </dev/null
+on "sh -c 'cd /etc/iac && mv secrets.yaml.pre-cold-boot secrets.yaml && ls -l && grep -c \"^[^#]*: .bao \" secrets.yaml'" </dev/null
 on 'iac -c true' </dev/null; echo "exit $?"
 ```
 
@@ -234,11 +236,17 @@ value /root/.ssh/id_ed25519_ansible | ssh-keygen -y -f /dev/stdin
 curl -fsS https://raw.githubusercontent.com/pvginkel/Ansible/main/ansible/roles/bootstrap/files/ansible.pub
 ```
 
-**Reading:** the same key, the `AAAA…` field, in both: it is the current one. Two keys: it was rotated
-after the backup. The current one is then in the cluster's Secret
-`kubecoder-prd/kubecoder-secret-catalog` (`ssh-key-ansible`), and in `~/.ssh/id_ed25519_ansible` of any
-running KubeCoder environment for Ansible. Without either, the way in to the hosts is the account
-`pvginkel`.
+**Reading:** the same key, the `AAAA…` field, in both: it is the current one. Two keys: it was
+rotated after the backup. The current one is then in the cluster's Secret
+`kubecoder-prd/kubecoder-secret-catalog` (`ssh-key-ansible`), and in `~/.ssh/id_ed25519_ansible` of
+any running KubeCoder environment for Ansible. Give srviac that one as its own copy, and run the
+block of step 3 again, which takes it from there:
+
+```bash
+on "sh -c 'umask 077; cat >/var/lib/iac/ansible-ssh-key/id_ed25519_ansible'" <~/.ssh/id_ed25519_ansible
+```
+
+Without either, the way in to the hosts is the account `pvginkel`.
 
 ## srviac is lost, and its file with it
 

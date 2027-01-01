@@ -54,7 +54,7 @@ What a night does:
 
 ```sh
 cd /work/Ansible && . scripts/rotator-agent.sh
-night | sed -n '/terraform plan of/,/^\(── \|card: \)/p'
+night | awk '/^(── |card: )/ {p = /^── terraform plan of/} p'
 ```
 
 **Reading:** `terraform plan of rotator/terraform/<app>/<keeper> (<key>)`, then these `✓` lines,
@@ -81,7 +81,7 @@ cd /work/Ansible && . scripts/rotator-agent.sh
 tfwatch() { local app=$1 keeper=$2 repo=$3 file=$4 resource=$5 restart=$6
   gh api "repos/pvginkel/$repo/commits?path=$file&per_page=1" \
     --jq '.[0] | "\(.sha[:7]) \(.commit.committer.date) \(.commit.message | split("\n")[0])"'
-  k -n argocd-prd get application "$app" -o jsonpath='{.status.sync.revision} {.status.sync.status} {.status.health.status}{"\n"}'
+  k -n argocd-prd get application "$app" -o jsonpath='{.status.sync.revision}{.status.sync.revisions} {.status.sync.status} {.status.health.status}{"\n"}'
   k -n argocd-hooks get job "tf-presync-$app" -o jsonpath='{.status.completionTime}{"\n"}'
   k -n argocd-hooks logs "job/tf-presync-$app" | sed 's/\x1b\[[0-9;]*m//g' \
     | grep -E "tfvars file|rotation\.tfvars|$resource|Apply complete|No changes"
@@ -119,7 +119,8 @@ tfwatch grafana-prd keycloak_client PlatformAddOnsDeploy grafana/config/prd/rota
 
 - The newest commit to the keeper file: the console's `<sha7>`, its time, then `rotate <keeper>
   (secret-rotator)`. Another commit names another writer of the file: read it.
-- The Application: the commit or a later head of `main`, then `Synced Healthy`.
+- The Application: the commit or a later head of `main`, then `Synced Healthy`. `grafana-prd` has
+  several sources and prints a list of commits: the last one counts.
 - The hook Job's completion time, then its log:
   - `with <n> tfvars file(s)`, and the `terraform … apply` line with a `-var-file` ending in the
     keeper file;
@@ -224,13 +225,15 @@ bao kv get -mount=kv -field=user_id shared/prd/ceph-csi </dev/null
 
 **Reading.**
 
-- The mint reads `client.k8s re-keyed with client.k8s-b's caps`, every step is done, and the run
-  ends on `Done: user_id, user_key of shared/prd/ceph-csi rotated.` Close it with `rend`.
+- The mint reads `client.k8s re-keyed with client.k8s-b's caps`, every step is done, and then comes
+  `Done: user_id, user_key of shared/prd/ceph-csi rotated.`, with the two `backup:` lines after it.
+  Close it with `rend`.
 - `user_id` reads `k8s` again. The user name is not a secret. The exposed key is gone.
 - Too early, the mint refuses before any change: `the monitors list Ceph clients of client.k8s,
   which the plan would re-key, on <nodes>: restart the Ceph-backed pods there, or let the next
-  update round that reboots them move them`. Answer `a`, then `y` to `Abort?`. It ends on
-  `Cancelled: nothing was changed.` Close it with `rend`, and go back to step 1.
+  update round that reboots them move them`. Answer `a`, then `y` to `Abort?`. It prints `Cancelled:
+  nothing was changed.`, and takes its backup all the same. Close it with `rend` after `ENDED`, and
+  go back to step 1.
 
 **3. The shells that hold the old key.** A shell that sourced `scripts/setup-env.sh` before the
 first rotation holds `client.k8s` and the exposed key in its `HOMELAB_CEPH_*`, which Ceph now
@@ -284,7 +287,7 @@ git -C /work/SecretRotator fetch -q; git -C /work/SecretRotator show origin/prd:
   and nobody promotes PilotDeploy for it. The project that moves Pilot's data takes the line out,
   with its own promotion (https://pilot.ginbov.nl/projects/separate-apps/plan/t8).
 - `kinds_enabled` holds every kind of the go-live's order.
-- The slice that teaches the kind `terraform` a stage that reaches production by a promotion is
+- Slice 078, which teaches the kind `terraform` a stage that reaches production by a promotion, is
   done. Steps 5 and 6 need it. Steps 2 to 4 do not.
 
 ### 2. PilotDeploy's test, first
@@ -304,8 +307,16 @@ cexec iac tests/terraform-test.py; git checkout -q config/dev/rotation.tfvars &&
 ```
 
 **Reading:** both runs print `ok: prd plans …`, `ok: dev plans …` and no `FAIL:` line, and `git
-status` names the test alone. Commit it to `main` and push. It renders nothing, so Pilot dev stays
-as it is.
+status` names the test alone. Commit it on a topic branch and push that. Every push to `main` makes
+Pilot dev sync and its hook apply, a test's too, so a plan Job reads the commit first, at its SHA
+and for each stage ([`argocd.md`](argocd.md#planning-a-stages-terraform-as-its-hook-applies-it)):
+`REPO=PilotDeploy`, `APP_PATH` empty, `STAGE=dev` with `NS=pilot-dev`, then `STAGE=prd` with
+`NS=pilot-prd`.
+
+**Reading:** `presync: the plan carries no changes` for dev. For prd, no change that `main` doesn't
+have already. Then fast-forward `main` to the commit, push, delete the branch, and follow it with
+`track_build.py --deploy PilotDeploy main <sha>`. The sync's apply changes nothing, and no pod
+restarts.
 
 ### 3. Production's four go back to their interval
 
@@ -322,8 +333,11 @@ and the `On hold:` note away; in `tests/test_seed.py`, the entry out of `ON_HOLD
 both. The build resets `prd` and rebuilds the `iac` image, as at every switch ([Going
 live](secret-rotator-go-live.md#going-live)).
 
-`eso/prd/pilot/prd/vapid#private_key` goes back to 365 d in the same commit. It is `external`, so no
-night rotates it: stamped with the day its value was written, it asks for a new key a year after.
+`eso/prd/pilot/prd/vapid#private_key` goes back to 365 d in the same commit. It keeps its note,
+without `On hold:` and the sentences on the hold. In `tests/test_seed.py` its key moves from
+`ON_HOLD` to `want` in `test_the_keys_rotated_outside_the_tool_are_external_at_365_days`. It is
+`external`, so no night rotates it: stamped with the day its value was written, it asks for a new
+key a year after.
 
 **b. The stamps,** on the day the image is there, with `first` the coming night:
 
@@ -364,7 +378,7 @@ and Pilot:
 
 ```sh
 cd /work/Ansible && . scripts/rotator-agent.sh
-night | sed -n '/plan of eso\/prd\/\(pilot\|youtrack\)/,/^\(── \|card: \)/p'
+night | awk '/^(── |card: )/ {p = /plan of eso\/prd\/(pilot|youtrack)/} p'
 k -n pilot-prd get pods -o custom-columns='NAME:.metadata.name,READY:.status.conditions[?(@.type=="Ready")].status,SINCE:.status.conditions[?(@.type=="Ready")].lastTransitionTime'
 ```
 
@@ -386,7 +400,8 @@ Pilot dev is in use day and night, so each of these runs by hand. Ask the operat
 and ask two more things in the same question:
 
 - whether 05:30 UTC is a time at which Pilot dev is quiet. If so, the four with an interval in the
-  table get it afterwards, as step 3 gives it, and the nightly run takes them from then on;
+  table get it afterwards, as step 3 gives it, and the nightly run takes them from then on. In the
+  test, its three markers leave `HELD`, and their notes go;
 - the act below that can't be undone.
 
 **a. The four the rotator runs.** One at a time, the next one only after `Done`:
@@ -452,11 +467,11 @@ The password of the role `pilot_prd_db` is older than the mask that keeps it out
 backend's `migrate` init container. So it is rotated once, as soon as it can be, and then every 14
 days.
 
-**This step is completed from the promotion slice,** which was not written on 2026-12-31. A rotation
-commits its keeper to PilotDeploy's `main`, and production follows the branch `prd`, which only a
-promotion moves. Today the kind refuses such a stage before its commit: `Argo Application pilot-prd
-tracks prd, not main`. How the plan waits for the promotion, or asks for it, is that slice's. What
-must hold before it, whatever its form:
+**This step is completed from slice 078,** once it is done. It puts the marker in at `never`, and
+the 14 days come with this step. A rotation commits its keeper to PilotDeploy's `main`, and
+production follows the branch `prd`, which only a promotion moves. Today the kind refuses such a
+stage before its commit: `Argo Application pilot-prd tracks prd, not main`. How the plan waits for
+the promotion, or asks for it, is that slice's. What must hold before it, whatever its form:
 
 - **The marker exists,** `rotator/terraform/pilot-prd/db`, and its plan builds:
   `srviac 'secret-rotator plan rotator/terraform/pilot-prd/db'`.
@@ -563,7 +578,8 @@ k get externalsecrets.external-secrets.io -A -o json \
 ```
 
 **Reading:** nothing. `infra-statistics-prd/infra-statistics-secrets`: infra-statistics still reads
-it, so the go-live's W2 is not merged or not synced. Stop. Else:
+it, so its own token leaf ([`jenkins-token`, Prepare](secret-rotator-kinds.md#jenkins-token)) is not
+merged or not synced. Stop. Else:
 
 ```sh
 cd /work/Ansible && . scripts/rotator-agent.sh
@@ -690,8 +706,8 @@ the report.
 
 **The operator's:** run the VS Code task **secret-rotator ui (srviac)**, open one box that is due,
 and work it to its end. For a first one, an `external` key whose procedure is done, with **Done**,
-is enough. Then `q`. They report: the list came up, which key they worked, and that its box read
-`done`.
+is enough. Then `q`, which closes the screen once the backup after the plan has ended. They report:
+the list came up, which key they worked, and that its box read `done`.
 
 An agent then checks that the session reached the store:
 
@@ -883,7 +899,7 @@ for leaf in seed.leaves:
             rows[-1][4] = "you"
         elif m := re.search(r"  roll out (\S+)", line):
             rows[-1][5].append(m[1])
-        elif "blocked:" in line or "cannot be built" in line:
+        elif any(w in line for w in ("blocked:", "cannot be built", "has no plugin")):
             print("!", leaf, line.strip())
     for key, entry in annotate.expand(seed.leaves[leaf], names[leaf]).items():
         if entry.get("notes"):
@@ -900,7 +916,8 @@ grep '^!' list.txt; ls /work/SecretRotator/src/secret_rotator/kinds/manual/types
 **Reading:** `list.txt`, a line `<kind> | <leaf> | <keys> | <never> | <tool or you> | <restarts>`
 per plan, then the notes. `you` is a plan with a step of the operator's. The restart of
 `rotator/approle/eso-dev` is on the dev cluster, the others on prd. A `!` line is a plan that can't
-be built: mend it before the review.
+be built: mend it before the review. One that reads `a kind this install has no plugin for yet` is a
+key that nothing renews so far: it goes into the document as that.
 
 From it, make one document for the operator, registered with Pilot and never committed here, since
 the notes name accounts:
@@ -958,6 +975,12 @@ Then `rend`.
   first, and `rwait` again after the resume.
 - A failed plan offers `[r]etry`, `[a]bort` and `[d]etails`. Read `d`, find the cause, and tell the
   operator before you retry or abort.
+- A backup follows each plan. Until it has ended no other plan starts in the screen, and `q` doesn't
+  close it yet. 100 are kept, and the run makes more than that, so at its end none from before it is
+  left.
+- A line with `tool` that the operator wants to start themselves: the VS Code task **secret-rotator
+  run (srviac)**, or `ssh -t ansible@srviac secret-rotator-run <leaf>`. It has a tmux session of its
+  own, one run at a time. Enter closes it after the run has ended, and the next leaf can start.
 
 **The operator's:** every line with `you`, in the VS Code task **secret-rotator ui (srviac)**. They
 do what the screen says, for a vendor's key on the vendor's page, and paste the value there. They
@@ -966,7 +989,8 @@ and that a part is done.
 
 - Each rotation ends the credential before it. **Can't be undone, the operator is asked first:**
   their word for a part is that answer, so the question for each part names what ends in it.
-- No plan stays open over 05:30 UTC. A nightly run that finds one running does nothing that night.
+- No plan stays open over 05:30 UTC. A nightly run that finds one running rotates nothing that
+  night.
 - A correction to a note goes in as [step 3](#3-final) gives, at the end of each sitting. The screen
   shows it after it is opened again.
 
