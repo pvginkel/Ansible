@@ -50,9 +50,11 @@ The IaC-agent escape hatch is [`iac-cold-boot.md`](iac-cold-boot.md).
   and 00:30 on `srvvault1`, `2` and `3`, and reboots a node that asks
   for it four hours later. All are local times. An install can restart
   `haproxy`, `keepalived` and `sshd` and execute systemd again. On the
-  leader, `https://secrets` is then gone for about 4 seconds; OpenBao
-  itself isn't restarted. SecretRotator's nightly run at 05:30 UTC
-  stays clear of it that way.
+  leader, the address of `https://secrets` then moves: for about 0.6 s no
+  node has it, for about 4 s a follower does, which answers too, and then
+  the leader again. Each move cuts the connections open at that moment.
+  OpenBao itself isn't restarted. SecretRotator's nightly run at 05:30 UTC
+  stays clear of the updates, and waits such a gap out.
 - **Convergence playbook**: `playbooks/site-openbao.yml` — runs
   bootstrap → baseline → managed_filesystems → openbao →
   ssh_host_cert against the `openbao` group.

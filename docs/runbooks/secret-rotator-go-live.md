@@ -980,7 +980,7 @@ run takes the backup too, so `BackupOverdue` does.
 The night of 2027-01-02 wasn't clean: it reported `the OpenBao snapshot is not uploaded`, and nothing else
 was wrong with it. The snapshot was on Drive all the same. An upgrade of srvvault1 had cut off the
 rotator's wait for it, four seconds before it landed. Since that day the rotator waits for the job's own
-end, and srviac and the OpenBao nodes install their updates between 23:00 and 00:30 local time, away from
+end and waits out a gap of a few seconds in OpenBao ([§ Reading a night](#reading-a-night)), and srviac and the OpenBao nodes install their updates between 23:00 and 00:30 local time, away from
 the nightly run.
 
 **Each morning:** [§ Reading a night](#reading-a-night). In dry run each due plan prints its steps in place
@@ -1130,7 +1130,7 @@ morning that a restart would cut off. Then [the switch commit](#a-switch-commit)
 cd /work/Ansible && . scripts/rotator-agent.sh
 jcurl "/job/IaC/job/Scheduled%20Secret%20Rotation/lastBuild/api/json?tree=number,result,timestamp" | jq -c '{number, result, at: (.timestamp / 1000 | todate)}'
 night > /tmp/night.txt; grep -m 2 '^secret-rotator run, ' /tmp/night.txt
-grep -E '^(── |due: |error: |the lock |backup: |card: |telegram: |metrics: |[0-9]+ (finding|plan)\(s\))' /tmp/night.txt
+grep -E '^(── |due: |error: |tried again: |the lock |backup: |card: |telegram: |metrics: |[0-9]+ (finding|plan)\(s\))' /tmp/night.txt
 grep -E '^    (rotated|skipped|not started|not retried|cannot be built|error|✗|srvk8sdev|wrk)' /tmp/night.txt | sort | uniq -c
 k -n argocd-prd get applications -o json | jq -r '.items[] | select(.status.sync.status != "Synced" or .status.health.status != "Healthy") | "\(.metadata.name) \(.status.sync.status) \(.status.health.status)"'
 k -n prometheus-prd exec prometheus-prd-alertmanager-0 -c alertmanager -- amtool --alertmanager.url=http://localhost:9093 alert query 'alertname=~SecretRot.*'
@@ -1157,6 +1157,14 @@ Then the standing card, by its tag, through the YouTrack tools: `project: ANS ta
 `skipped: <why>` is a plan that never started, because what it acts on didn't answer or wasn't healthy. It
 changed nothing and is due again the next night. The night can be clean with one, once the reason is known.
 A kind whose plans were all skipped has not proved itself, so the next kind waits.
+
+**`tried again: <the request and why it failed first>: answered after <n> s, at try <n>`** is a gap of a
+few seconds in OpenBao, or at a host's sshd, that the run waited out. A night with such a line is clean
+when the rest holds: the `transport error:` in it is the gap's, and not an `error:` of the run. One move of
+OpenBao's address can give two such lines, since it leaves the node and comes back. Lines on several nights
+are worth a look at what restarts at 05:30 UTC. `given up after <n> s` in place of `answered` is a system
+that was away for longer than 15 seconds. What failed by it has its own `✗`, `error:` or `is not uploaded`,
+and the night isn't clean.
 
 **VMs left up** on the card names a VM that a plan started and could not shut down again. The rotation
 itself stands, and every nightly run tries again. Shut it down by hand to have it sooner
@@ -1196,8 +1204,9 @@ environment, and a restart of that environment by hand mends it. KubeCoder's
    - `failed-activation` in place of `failed`: the step that failed was a sync or a restart.
    - The console: `the lock is held: <holder> holds it since <time> for the <plan>`. Without a `── `
      line before it nothing ran, else no plan after it did. The holder is a plan left waiting by
-     hand, or a build that died. Finish or break it with `secret-rotator run <leaf>` of the plan it
-     names.
+     hand, a build that died, or a run that found OpenBao away for more than 15 seconds when it released
+     the lock. A shorter gap leaves no lock held. Finish or break it with `secret-rotator run <leaf>` of
+     the plan it names.
    - `backup: <part> is not uploaded: <why>`, on the card under **Backup** and in Telegram as `The backup
      failed, and the next run takes it again:`. What the night rotated stands, and the newest backup misses
      it until the next run. Mend the cause before that
