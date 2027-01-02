@@ -35,9 +35,9 @@ their blocks is run again. The rotator runs every night at 05:30 UTC, in dry run
 
 - **The operator has no step left in these sections.** Their last one, the opening of [the first
   file](#7--iacscheduled-secret-rotation) with their own age key, was done on 2027-01-01.
-- **Next is [the dry-run week](#the-dry-run-week).** Its first night is that of 2027-01-02. Its seven
-  preparations are done, but for `terraform`'s own plan and check. What some kinds still wait for is in
-  [§ The order](#the-order).
+- **Next is [the dry-run week](#the-dry-run-week).** Its first night, 2027-01-02, wasn't clean, so the
+  seven run from 2027-01-03 to 2027-01-09 at the earliest. Its seven preparations are done. What some
+  kinds still wait for is in [§ The order](#the-order).
 - **Nothing more has to be prepared for `ssh-key`.** The operator renewed their Linux password on
   2027-01-01, so their account on srvvault1 to 3 has one again. Left are their yes, and what is read on
   the day of its commit: [`ssh-key`, Before the commit](secret-rotator-kinds.md#before-the-commit).
@@ -976,6 +976,13 @@ The job runs every night at 05:30 UTC in dry run. Seven nights in a row that rai
 come before the first live one. No alert on the rotations fires in dry run but `SecretRotatorStale`. A dry
 run takes the backup too, so `BackupOverdue` does.
 
+**The seven haven't begun yet.** The first of them is 2027-01-03 at the earliest, and the last 2027-01-09.
+The night of 2027-01-02 wasn't clean: it reported `the OpenBao snapshot is not uploaded`, and nothing else
+was wrong with it. The snapshot was on Drive all the same. An upgrade of srvvault1 had cut off the
+rotator's wait for it, four seconds before it landed. Since that day the rotator waits for the job's own
+end, and srviac and the OpenBao nodes install their updates between 23:00 and 00:30 local time, away from
+the nightly run.
+
 **Each morning:** [§ Reading a night](#reading-a-night). In dry run each due plan prints its steps in place
 of `rotated`, and the digest reads `Would rotate`. A finding on the card is fixed in the seed or in the
 store ([`openbao.md`](openbao.md) §5). One that reads `activate: the prd cluster has no <workload>` stops
@@ -984,7 +991,8 @@ something unexplained starts the seven again, once it is explained.
 
 **Settles,** after the first run that the timer started: slice 045's V37, the job runs nightly in dry run
 with its card and digest marked so, and no finding on the rotator's own leaves under `rotator/` and
-`iac/rotator-`.
+`iac/rotator-`. On 2027-01-02 all of it was seen but the digest's mark: the message in Telegram of 05:30
+UTC should begin with `Dry run.`, and no agent can read it there.
 
 **Beside it, the preparations of the kinds,** in this order. Each is the "Prepare" and the "Plan and
 check" of the kind's section in [`secret-rotator-kinds.md`](secret-rotator-kinds.md):
@@ -1002,8 +1010,8 @@ check" of the kind's section in [`secret-rotator-kinds.md`](secret-rotator-kinds
 6. Every other kind of [§ The order](#the-order), top to bottom: its plan and its check. Done on
    2027-01-01, from `approle` to `step-ca-password`. Every plan and every check reads as its section
    says. The checks on dev of `approle` and `k8s-sa-token` held once SecretRotator took the certificate of
-   dev's apiserver, the same evening. `terraform`'s own plan and check are left until what
-   [§ The order](#the-order) says it waits for.
+   dev's apiserver, the same evening. `terraform`'s own came last, that evening too, once the ten
+   markers of slice 078 were in OpenBao.
 7. [The Ceph kinds](secret-rotator-kinds.md#the-ceph-checks), prd's checks, then dev's with srvk8sdev up:
    done on 2027-01-01. Every plan and every check of both kinds holds on both clusters.
 
@@ -1095,17 +1103,16 @@ One kind goes on per commit and per night, each after a clean night, by design r
   https://pilot.ginbov.nl/projects/secret-rotation/project/blocks/D3.
 - **The five that are asked first,** and what the answer on the others covers:
   https://pilot.ginbov.nl/projects/secret-rotation/project/blocks/D4.
-- **Three kinds wait for something** beside a clean night. Each one's section has how it is read:
+- **Two kinds wait for something** beside a clean night, and so does one marker of a third. Each one's
+  section has how it is read:
   - `ssh-key`: the newest `IaC/Scheduled Drift` is `SUCCESS`, or `UNSTABLE` with no description, as it is
     while srvk8sdev is off.
   - `jenkins-job-token`: IoTSupport's architecture trigger is mended, by its card in YouTrack's
     project `IS`.
-  - `terraform`: the ten markers that slice 078 brought have [their entries in
-    OpenBao](secret-rotator-kinds.md#terraform). Its plan and check, left until then, come next. It waits
-    for no promotion of KubeCoder. One of its markers needs one before its own first turn,
-    `claude-home`'s, on the kind's fourteenth night. Where none has come by then, that marker is stamped
-    for a later turn ([`claude-home`'s keeper
-    file](secret-rotator-kinds.md#claude-homes-keeper-file)).
+  - `terraform` itself waits for nothing: its markers are in OpenBao, and its plan and check read as
+    they should. `claude-home`'s marker alone needs a promotion of KubeCoder before its own first turn,
+    on the kind's fourteenth night. Where none has come by then, that marker is stamped for a later
+    turn ([`claude-home`'s keeper file](secret-rotator-kinds.md#claude-homes-keeper-file)).
 - **A kind that can't go on yet** is passed over, and the next one takes the night. Within a group the
   order is free.
 - `kinds_enabled` gates the nightly run alone. `secret-rotator run <leaf>` and the UI run a kind's plan

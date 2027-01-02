@@ -2906,9 +2906,13 @@ hasn't: run it as [the annotations of the new
 leaves](secret-rotator-go-live.md#the-annotations-of-the-new-leaves) gives. Each new marker then reads
 `create  marker leaf, data key <key>`, and three older entries read `change`, since their notes changed
 with the slice: `rotator/terraform/credentials`, `rotator/terraform/pilot-dev/keycloak_client_service`
-and `pilot-prd-db-readonly-password` in `eso/prd/kubecoder/prd/catalog`.
+and `pilot-prd-db-readonly-password` in `eso/prd/kubecoder/prd/catalog`. That apply ran on 2027-01-01:
+the ten are in OpenBao with their entries and without a stamp, and the audit has nothing on them.
 
 ### Plan and check
+
+**Seen on 2027-01-01:** all three blocks read as below: twenty-four plans due and fourteen at `never`,
+seventeen sources `ok`, and seventeen keeper files, `claude-home`'s alone `not found`.
 
 The seed has 38 markers. Twenty-four get a night, in the order of the stagger below. The blocks of
 this section read them from this table, into `rows`:

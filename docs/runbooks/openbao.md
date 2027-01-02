@@ -46,6 +46,13 @@ The IaC-agent escape hatch is [`iac-cold-boot.md`](iac-cold-boot.md).
   admin path outside the `openbao-admin` AppRole is needed. A node
   refuses that command until its config allows it: §3 step 5 has the
   way.
+- **OS updates**: `unattended-upgrades` installs them at 23:30, 00:00
+  and 00:30 on `srvvault1`, `2` and `3`, and reboots a node that asks
+  for it four hours later. All are local times. An install can restart
+  `haproxy`, `keepalived` and `sshd` and execute systemd again. On the
+  leader, `https://secrets` is then gone for about 4 seconds; OpenBao
+  itself isn't restarted. SecretRotator's nightly run at 05:30 UTC
+  stays clear of it that way.
 - **Convergence playbook**: `playbooks/site-openbao.yml` — runs
   bootstrap → baseline → managed_filesystems → openbao →
   ssh_host_cert against the `openbao` group.

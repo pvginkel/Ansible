@@ -153,6 +153,12 @@ notification, `BackupOverdue ×<n>` when there are several.
      for n in 1 2 3; do ssh srvvault$n sudo systemctl start openbao-backup.service; done
      ```
 
+     `Failed to wait for response: Connection reset by peer` is no failed backup. It is `systemctl`
+     that lost its wait: systemd executed itself again, as an upgrade of the node has it do, and the
+     job runs on. The unit's journal has how it ended. SecretRotator waits for that end by itself
+     since 2027-01-02, when this made it report a snapshot as not uploaded that was on Drive two
+     seconds later.
+
    - **`srviac-secrets`** — the last builds of `IaC/Scheduled Secret Rotation`, in Jenkins. No build in
      two nights: the job is disabled, or the IaC agent is offline or busy. Otherwise the log says what
      became of it:
