@@ -5,6 +5,8 @@ workload_class: background
 
 # Staggered unattended-upgrades reboot window — see srvvault1.yml.
 baseline_unattended_reboot_time: "04:30"
+# The install, clear of the nightly secret rotation — see srvvault1.yml.
+baseline_apt_upgrade_time: "00:30"
 
 # Per-VM NIC config — see srvvault1.yml for the shape rationale.
 network_devices:

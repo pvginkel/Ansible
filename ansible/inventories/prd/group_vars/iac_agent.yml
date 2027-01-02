@@ -4,6 +4,9 @@
 # standalone-class host lands, pick distinct reboot times so the
 # hosts don't reboot simultaneously.
 baseline_os_update_class: standalone
+# The install, clear of the nightly secret rotation — see
+# host_vars/srvvault1.yml.
+baseline_apt_upgrade_time: "23:00"
 
 # tmux holds SecretRotator's two sessions (support/iac-agent/bin/secret-rotator-ui
 # and secret-rotator-run, installed by the iac_agent role).

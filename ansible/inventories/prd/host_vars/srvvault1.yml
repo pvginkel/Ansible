@@ -11,6 +11,13 @@ workload_class: background
 # node rebooting, not two.
 baseline_unattended_reboot_time: "03:30"
 
+# The updates go in four hours before that window, on each of srviac and
+# srvvault1/2/3. Ubuntu's own hour, 06:00 to 07:00, is that of the nightly
+# secret rotation (05:30 UTC), and an install restarts what the rotation
+# stands on: systemd itself, the VIP's haproxy and keepalived, sshd, and
+# on srviac the Jenkins agent.
+baseline_apt_upgrade_time: "23:30"
+
 # Per-VM NIC config — the single source of truth, read by both
 # terraform/prd/vms.tf (via yamldecode) and the baseline netplan task.
 # vmbr0 only; static netplan because srvvaultN are bootstrap-critical
